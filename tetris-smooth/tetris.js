@@ -267,7 +267,7 @@ function motionSetting(name, values, fallback){
     const stored = localStorage.getItem(key);
     if (stored !== null && values.includes(Number(stored))) ms = Number(stored);
   } catch {}
-  return { values, get ms(){ return ms; }, select(value){
+  return { values, fallback, get ms(){ return ms; }, select(value){
     ms = value;
     try { localStorage.setItem(key, String(ms)); } catch {}
   }};
@@ -10701,6 +10701,7 @@ function buildMotionOptions(id, setting){
   }
   sync();
 }
+let resetStatusTimer;
 function buildHandlingPanel(){
   buildMotionOptions('turnOpts', turnSpeed);
   buildMotionOptions('slideOpts', slideSpeed);
@@ -10725,6 +10726,18 @@ function buildHandlingPanel(){
     saveMoveConfig();
     sync();
   }
+  $('resetHandling').onclick = () => {
+    motion = coast = null;
+    turnSpeed.select(turnSpeed.fallback);
+    slideSpeed.select(slideSpeed.fallback);
+    preset(moveDefaults);
+    buildMotionOptions('turnOpts', turnSpeed);
+    buildMotionOptions('slideOpts', slideSpeed);
+    const status = $('resetStatus');
+    status.textContent = '已恢复默认手感';
+    clearTimeout(resetStatusTimer);
+    resetStatusTimer = setTimeout(() => { status.textContent = '仅恢复变换和横移手感'; }, 1800);
+  };
   $('resetMove').onclick = () => preset(moveDefaults);
   // NTSC NES 横移按 16 帧起步，6 帧连发，取整到毫秒。
   $('classicMove').onclick = () => preset({ startDelay: 266, repeatGap: 100, stopDelay: 0 });

@@ -471,6 +471,10 @@
         <button class="row-btn" id="musicBtn">音乐：开</button>
         <button class="row-btn" id="buzzBtn">震动：开</button>
       </div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+        <button class="row-btn" type="button" id="resetHandling">恢复默认设置</button>
+        <span class="pr-tip" style="margin:0" role="status" id="resetStatus">仅恢复变换和横移手感</span>
+      </div>
       <span class="sheet-lb">变换速度</span>
       <div class="seg seg-3" id="turnOpts" role="group" aria-label="变换速度"></div>
       <span class="sheet-lb">左右移动 · 时间越短，响应越快</span>
@@ -516,7 +520,7 @@
 
 </div>
 
-<script src="tetris.js?v=0f135ee1"></script>
+<script src="tetris.js?v=c1643838"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {
