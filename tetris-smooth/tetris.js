@@ -226,26 +226,14 @@ const LOCK_DELAY = 500;      // 落地后多久锁死（毫秒）
 // 贴墙按住也续不了命（tryMove 撞到就 return false，根本走不到 touchGround）。
 // 计数本身留着，lockPiece 还靠它说那句「你在那磨蹭什么」。
 const LOCK_RESET_LIMIT = Infinity;
-// 横移手感三档（样式面板里选，按设备记住，两个版本共用）。
-//   DAS = 按住方向键多久开始连发，ARR = 连发之后每格间隔
-// 原来写死 150/40。改成 110/25 之后用户反馈「按一下左右直接就跑过去了，对不齐」：
-// 手指在屏幕上按一下常常就有 0.1 秒出头，110ms 起步等于轻点也会触发连发。
-// （当时默认 140/36，只比 150/40 灵敏一点点；现在的六档数值见下面。）
-// 三档 → 六档：两头各加。key 不改，原来存的选择照样认得。
-// 六档整体再往下挪两档：原来最快两档（DAS 95 / 80、ARR 20 / 12）按一下就飞出去，用户反馈「灵敏度这几档太大了」。
-// 现在每一档用的是原来低两档的数，最快一档 = 原来的「很快」（115/28）；原来的默认手感 140/36 现在叫「很快」。
-// 默认仍是 key 'fast'（现在叫「适中」190/55）—— 已经选过的人 key 没变，实际手感会比以前慢两档
-// 11-21 再调：用户（用「快」165/45）同时说「轻点走过头」和「按住走得慢」—— 两个数是绑着往一个方向变的，
-// 起步短了轻点就容易越线，连发慢了按住又拖。改成「起步都留足、档位主要差在连发快慢」：
-// 起步 165~220 之间（轻点 0.1 秒出头也不会越线），连发从 60 一路快到 16。
-// 「快」165/45 → 185/30：起步晚 20ms 少走过头，滑到墙从 0.53 秒缩到 0.43 秒。
+// 首按立即移动。DAS 控制第二格等待时间，ARR 控制后续每格间隔（毫秒）。
 const HANDLING = {
-  calm:   { name: '很稳', das: 220, arr: 60 },
-  steady: { name: '稳',   das: 205, arr: 48 },
-  fast:   { name: '适中', das: 195, arr: 38 },
-  faster: { name: '快',   das: 185, arr: 30 },
-  turbo:  { name: '很快', das: 175, arr: 22 },
-  max:    { name: '极快', das: 165, arr: 16 },
+  calm:   { name: '很稳', das: 180, arr: 80 },
+  steady: { name: '稳',   das: 165, arr: 68 },
+  fast:   { name: '适中', das: 145, arr: 55 },
+  faster: { name: '快',   das: 135, arr: 47 },
+  turbo:  { name: '很快', das: 125, arr: 40 },
+  max:    { name: '极快', das: 115, arr: 34 },
 };
 const HANDLING_KEY = 'smooth.handling.v1';
 let handling = 'fast';
@@ -1039,33 +1027,27 @@ let motion = null;
 function remaining(track, now){
   if (!track) return 0;
   const t = Math.max(0, 1 - (now - track.start) / track.ms);
-  return track.offset * (track.ease ? t * t : t);
+  return track.offset * t;
 }
-function animatePiece(p, dx, dy, turn = 0){
+function animatePiece(p, dx, dy){
   if (nes || demoRunning) return;
   const start = performance.now();
   if (motion?.piece !== p) motion = { piece: p };
-  function add(axis, delta, ms, ease){
+  function add(axis, delta, ms){
     if (!delta) return;
     const offset = remaining(motion[axis], start) - delta;
-    motion[axis] = { start, offset, ms, ease };
+    motion[axis] = { start, offset, ms };
   }
-  add('x', dx, 45, false);
-  add('y', dy, turn ? 80 : Math.min(150, gravityFor(game.level) / SOFT_DROP_FACTOR), false);
-  add('angle', turn * Math.PI / 2, 80, true);
+  add('x', dx, 45);
+  add('y', dy, Math.min(150, gravityFor(game.level) / SOFT_DROP_FACTOR));
   drawNow = true;
 }
 function applyMotion(p){
   if (!motion || motion.piece !== p) { motion = null; return; }
   const now = performance.now();
   const dx = remaining(motion.x, now), dy = remaining(motion.y, now);
-  const a = remaining(motion.angle, now);
-  if (!dx && !dy && !a){ motion = null; return; }
-  const pivot = PIECES[p.type].box / 2;
-  const x = (p.x + pivot) * CELL, y = (p.y - BUFFER + pivot) * CELL;
-  ctx.translate(x + dx * CELL, y + dy * CELL);
-  ctx.rotate(a);
-  ctx.translate(-x, -y);
+  if (!dx && !dy){ motion = null; return; }
+  ctx.translate(dx * CELL, dy * CELL);
 }
 function startSoft(){
   if (softDropping) return;
@@ -1107,7 +1089,7 @@ function tryRotate(dir){
   for (let i = 0; i < table.length; i++){
     const [kx, ky] = table[i];
     if (!collides(p.type, p.x + kx, p.y + ky, to)){
-      animatePiece(p, kx, ky, dir);
+      if (kx || ky) motion = null;  // 踢墙时立即对齐新位置
       p.x += kx; p.y += ky; p.rot = to;
       game.lastWasRot = true;
       needsDraw = true; drawNow = true;
