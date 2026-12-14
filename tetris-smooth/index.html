@@ -464,6 +464,14 @@
         <button class="row-btn" id="musicBtn">音乐：开</button>
         <button class="row-btn" id="buzzBtn">震动：开</button>
       </div>
+      <span class="sheet-lb">变换速度</span>
+      <div class="seg seg-3" id="turnOpts" role="group" aria-label="变换速度"></div>
+      <span class="sheet-lb">左右移动 · 单格滑动速度</span>
+      <div class="seg seg-3" id="slideOpts" role="group" aria-label="单格滑动速度"></div>
+      <span class="sheet-lb">左右移动 · 长按连发速度</span>
+      <div class="seg seg-3" id="handOpts" role="group" aria-label="长按连发速度"></div>
+      <p class="pr-tip hand-tip" id="handTip"></p>
+      <p class="pr-tip hand-tip">落底始终瞬间完成，不受动画速度影响。</p>
       <!-- std-only:start -->
       <span class="sheet-lb">普通局辅助（默认都关）</span>
       <div class="aid-row">
@@ -472,10 +480,6 @@
       </div>
       <p class="pr-tip aid-tip">保命线：盘面六成高画一条淡线，堆过线先消低处，只是参考，照常记成绩。<br>标 T 槽：把搭好的 T 旋双消槽圈出来、不推荐落点；开着打的局不进最高分，历史记录里单独标「标槽」。</p>
       <!-- std-only:end -->
-      <!-- 手感：左右按住多久开始连发、连发多快。六档，默认「适中」 -->
-      <span class="sheet-lb">手感 · 左右按住移动的快慢</span>
-      <div class="seg seg-3" id="handOpts"></div>
-      <p class="pr-tip hand-tip" id="handTip"></p>
       <span class="sheet-lb">背景音乐</span>
       <div class="seg seg-3" id="trackOpts"></div>
       <span class="sheet-lb">音效风格</span>
@@ -491,7 +495,7 @@
 
 </div>
 
-<script src="tetris.js?v=04a09302"></script>
+<script src="tetris.js?v=4290dcf8"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {

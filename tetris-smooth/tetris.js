@@ -248,9 +248,21 @@ function setHandling(k){
 // 软降速度倍率。20 → 6：20 倍时 1 级每格 50ms、一秒掉 20 行，按住跟落底分不出来（用户：软降要的是加速，不是到底）。
 // 6 倍：1 级每格约 170ms，看得清一格格往下走，松手就恢复
 const SOFT_DROP_FACTOR = 6;
-const TRAIL_MS = 130;        // 硬降残影存活时间
-const TRAIL_MIN_DROP = 4;    // 落差不到这么多格就不留残影
-const TRAIL_MAX = 2;         // 同时最多几道
+// 只控制画面过渡，碰撞和落底始终使用最新逻辑坐标。
+function motionSetting(name, values, fallback){
+  const key = nsKey(name + '.v1');
+  let ms = fallback;
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored !== null && values.includes(Number(stored))) ms = Number(stored);
+  } catch {}
+  return { values, get ms(){ return ms; }, select(value){
+    ms = value;
+    try { localStorage.setItem(key, String(ms)); } catch {}
+  }};
+}
+const turnSpeed = motionSetting('turn', [0, 50, 80], 0);
+const slideSpeed = motionSetting('slide', [0, 25, 45], 45);
 
 // 下落速度按等级加快。
 //
@@ -810,7 +822,6 @@ function restoreGame(d){
   particles.length = 0;
   sweeps.length = 0;
   rings.length = 0;
-  trails.length = 0;
   squash = null;
   clearing = null;
   softDropping = false;
@@ -950,7 +961,6 @@ function collides(type, x, y, rot){
 // 判死仍然只看 y=0（spawn 里先判再挪），所以难度不变。
 // 提示 / 多余按键 / 可达搜索都从这里取起点，和真块对得上。
 const SPAWN_CLEAR_ROWS = BUFFER + 4;
-let pieceBornAt = -1e9;     // 当前这块出生的时刻（屏幕落底键防误触用，见 DROP_BORN_MS）
 function spawnY(b, type){
   for (let y = 0; y < SPAWN_CLEAR_ROWS; y++) if (b[y].some(Boolean)) return 0;
   const top = Math.min(...PIECES[type].states[0].map(c => c[1]));
@@ -962,7 +972,6 @@ function spawn(type, mod){
   needsDraw = true;
   const def = PIECES[type];
   const p = { type, x: def.spawnX, y: 0, rot: 0, mod: CRAZY ? (mod || null) : null };
-  pieceBornAt = performance.now();     // 屏幕落底键的防误触看这个，见 DROP_BORN_MS
   if (game.run && p.mod) game.run[p.mod]++;
   game.piece = p;
   game.holdUsed = false;
@@ -1029,16 +1038,18 @@ function remaining(track, now){
   const t = Math.max(0, 1 - (now - track.start) / track.ms);
   return track.offset * t;
 }
-function animatePiece(p, dx, dy){
+function animatePiece(p, dx, dy, turn = 0){
   if (nes || demoRunning) return;
   const start = performance.now();
   if (motion?.piece !== p) motion = { piece: p };
   function add(axis, delta, ms){
     if (!delta) return;
+    if (!ms){ delete motion[axis]; return; }
     const offset = remaining(motion[axis], start) - delta;
     motion[axis] = { start, offset, ms };
   }
-  add('x', dx, 45);
+  add('angle', turn * Math.PI / 2, turnSpeed.ms);
+  add('x', dx, slideSpeed.ms);
   add('y', dy, Math.min(150, gravityFor(game.level) / SOFT_DROP_FACTOR));
   drawNow = true;
 }
@@ -1046,8 +1057,16 @@ function applyMotion(p){
   if (!motion || motion.piece !== p) { motion = null; return; }
   const now = performance.now();
   const dx = remaining(motion.x, now), dy = remaining(motion.y, now);
-  if (!dx && !dy){ motion = null; return; }
+  const angle = remaining(motion.angle, now);
+  if (!dx && !dy && !angle){ motion = null; return; }
   ctx.translate(dx * CELL, dy * CELL);
+  if (angle){
+    const pivot = PIECES[p.type].box / 2;
+    const x = (p.x + pivot) * CELL, y = (p.y - BUFFER + pivot) * CELL;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.translate(-x, -y);
+  }
 }
 function startSoft(){
   if (softDropping) return;
@@ -1090,6 +1109,7 @@ function tryRotate(dir){
     const [kx, ky] = table[i];
     if (!collides(p.type, p.x + kx, p.y + ky, to)){
       if (kx || ky) motion = null;  // 踢墙时立即对齐新位置
+      if (turnSpeed.ms) animatePiece(p, 0, 0, dir);
       p.x += kx; p.y += ky; p.rot = to;
       game.lastWasRot = true;
       needsDraw = true; drawNow = true;
@@ -1112,15 +1132,7 @@ function hardDrop(){
   // 排在它们后头就是按下去过一会儿才响。
   sfx('drop');
   buzz(14);
-  // 拖尾：从起点到落点之间留一道残影。掉两三格也留一道，残影就成了糊在
-  // 盘面上的装饰；只有真砸下来的那种落差才值得画。
-  if (d >= TRAIL_MIN_DROP){
-    const cells = [];
-    for (const [cx, cy] of cellsOf(p.type, p.rot))
-      cells.push([p.x + cx, p.y + cy, p.y + cy + d]);
-    trails.push({ cells, color: p.mod === 'gold' ? '#ffd23f' : colorOf(p.type), t: 0 });
-    while (trails.length > TRAIL_MAX) trails.shift();
-  }
+  motion = null;
   p.y += d;
   drawNow = true;
   // 落了格就不再算「最后一步是旋转」。原来不清：半空转一下、硬降 19 格落进一个
@@ -4403,7 +4415,6 @@ function levelMult(lvl){
   return 1 + 7 * Math.pow((L - 1) / (MAX_LEVEL - 1), .75);
 }
 
-let trails = [];        // 硬降残影 { cells:[[x,y]...], color, t }
 let lastClearRows = [];
 let lastLockY = 0;
 let bestBeaten = false;
@@ -5700,7 +5711,6 @@ function endGame(why){
   particles.length = 0;
   sweeps.length = 0;
   rings.length = 0;
-  trails.length = 0;
   squash = null;
   staticDirty = true;
   needsDraw = true;
@@ -6224,27 +6234,6 @@ function draw(){
     ctx.restore();
   }
 
-  // 硬降拖尾：落点那端最浓，往起点方向渐隐到透明。
-  // 通体一个亮度的话，画出来不是残影，是一根杵在盘面上的色棒。
-  // 渐变的起点用同色零透明而不是 'transparent'——后者在部分浏览器里
-  // 会经由透明黑插值，边上会浮一道脏边。
-  for (const tr of trails){
-    const a = Math.max(0, 1 - tr.t / TRAIL_MS);
-    ctx.save();
-    // 只留落点上方 6 格、调淡：原来从顶拉到底一整根，连着落几块会糊住盘面（看形状要看的正是那里）
-    ctx.globalAlpha = a * .22;
-    for (const [x, y0, y1] of tr.cells){
-      const top = Math.max(y0, y1 - 6, BUFFER) - BUFFER;
-      const bot = Math.max(y1, BUFFER) - BUFFER;
-      if (bot <= top) continue;
-      const g = ctx.createLinearGradient(0, top * CELL, 0, bot * CELL);
-      g.addColorStop(0, rgba(tr.color, 0));
-      g.addColorStop(1, tr.color);
-      ctx.fillStyle = g;
-      ctx.fillRect(x * CELL + CELL * .34, top * CELL, CELL * .32, (bot - top) * CELL);
-    }
-    ctx.restore();
-  }
   if (beams.length){
     for (const bm of beams){
       const k = bm.t / BEAM_MS;
@@ -6628,14 +6617,6 @@ function drawFx(){
     ctx.stroke();
     ctx.restore();
   }
-}
-
-function stepTrails(dt){
-  for (let i = trails.length - 1; i >= 0; i--){
-    trails[i].t += dt;
-    if (trails[i].t > TRAIL_MS) trails.splice(i, 1);
-  }
-  if (trails.length) needsDraw = true;
 }
 
 function stepParticles(dt){
@@ -9830,7 +9811,6 @@ function stepOnce(dt, repeatDt = dt){
   if (vs) vsStep(dt);
 
   stepParticles(dt);
-  stepTrails(dt);
   stepFx(dt);
   stepSquash(dt);
   stepHeart(dt);
@@ -9989,14 +9969,14 @@ function tick(now){
     return;
   }
   if (r === 'clearing'){
-    if (now - lastDrawAt >= CLEAR_DRAW_MS){ draw(); lastDrawAt = now; }
+    if (drawNow || now - lastDrawAt >= CLEAR_DRAW_MS){ draw(); lastDrawAt = now; drawNow = false; }
     return;
   }
 
   // 方块匀速往下掉的时候，一秒里其实只有一帧画面变了。
   // 没变就别画——这是手机发烫的主因。
   // 逻辑跑满 60，画面限到 30——这个游戏看不出差别，功耗直接减半
-  if (motion || (needsDraw || particles.length || trails.length || clearing) && (drawNow || now - lastDrawAt >= 32)){
+  if (motion || (needsDraw || particles.length || clearing) && (drawNow || now - lastDrawAt >= 32)){
     draw();
     lastDrawAt = now;
     needsDraw = false;
@@ -10222,24 +10202,10 @@ function restartPick(m){
   if (m === 'drill') return startDrill();
 }
 
-// 落底键连点保护：两下落底挨得太近（手抖、屏幕回弹算两次），第二下会把刚出生、
-// 还没看清的下一块一起砸下去。只拦屏幕按键，键盘不拦。
-const DROP_GUARD_MS = 160;
-let lastBtnDrop = -1e9;
-// 只看「离上一下多久」还拦不住两种：消行动画 260ms 里没块可落、这一下不记，动画一完新块出来，
-// 回弹的第二下离上次落底早过了 160ms，新块照样被砸下去；手指回弹本身也常有 200ms 出头。
-// 所以再加一道：当前这块出来不到 DROP_BORN_MS，屏幕落底键不认。看的是块本身，不管中间有没有消行。
-const DROP_BORN_MS = 250;     // 200 用户实测还是会误触
+// 每个独立触点按下即锁定，消行期间不把落底传给下一块。
 function btnHardDrop(){
-  // 没东西可落（消行动画中 / NES 等下一块）：这一下不算，也不启动防连点。
-  // 原来照样记一次，结果新块出来后真按的那一下落底被当成「连点」吞掉
-  const canDrop = nes ? !!(nes.cur && nes.phase === 'fall') : !!game.piece;
-  if (!canDrop) return;
-  const now = performance.now();
-  if (now - lastBtnDrop < DROP_GUARD_MS) return;
-  if (!nes && now - pieceBornAt < DROP_BORN_MS) return;
-  lastBtnDrop = now;
-  if (nes){ nesHardDrop(); return; }     // NES 里也是落底，连点保护照样有
+  if (nes){ if (nes.cur && nes.phase === 'fall') nesHardDrop(); return; }
+  if (!game.piece) return;
   drillKey(false, false);
   hardDrop();
 }
@@ -10595,7 +10561,6 @@ function restart(){
   dangerOn = false;
   shownScore = 0;
   crazyReset();
-  trails.length = 0;
   sweeps.length = 0;
   rings.length = 0;
   squash = null;
@@ -10670,13 +10635,41 @@ function syncMuteBtn(){
 }
 
 // 设置面板里的两排三选一
+function buildMotionOptions(id, setting){
+  const container = $(id);
+  container.replaceChildren();
+  for (const ms of setting.values){
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'seg-btn';
+    button.textContent = ms ? ms + ' 毫秒' : '瞬间';
+    button.value = String(ms);
+    button.addEventListener('click', () => {
+      setting.select(ms);
+      motion = null;
+      sync();
+    });
+    container.appendChild(button);
+  }
+  function sync(){
+    for (const button of container.children){
+      const active = Number(button.value) === setting.ms;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+  }
+  sync();
+}
 function buildHandlingPanel(){
+  buildMotionOptions('turnOpts', turnSpeed);
+  buildMotionOptions('slideOpts', slideSpeed);
   const hw = $('handOpts');
   if (!hw) return;
   hw.innerHTML = '';
   for (const k of Object.keys(HANDLING)){
     const b = document.createElement('button');
     b.className = 'seg-btn' + (k === handling ? ' on' : '');
+    b.setAttribute('aria-pressed', String(k === handling));
     b.textContent = HANDLING[k].name;
     b.addEventListener('click', () => { setHandling(k); buildHandlingPanel(); });
     hw.appendChild(b);
@@ -11080,7 +11073,7 @@ window.__tetris = { game, PIECES, TRACKS, SFX_PACKS, CRAZY, NS,
   feverStart, feverEnd, FEVER_COOL, get feverCool(){ return feverCool; }, switchTrack, setPack, setTempo,
   get trackIdx(){ return trackIdx; }, get sfxPack(){ return sfxPack; }, cellsOf, collides, restart, riseGarbage, clearStyle, popScore, garbagePeriod, garbageClock, gravityFor, levelMult, edgeColor, syncEdge, MAX_LEVEL,
   step, stepOnce, setSeed, hardDrop, tryRotate, holdPiece, tryMove, lockPiece, LINES_PER_LEVEL, COLS, ROWS, BUFFER, TOTAL_ROWS,
-  CLEAR_DRAW_MS, DROP_GUARD_MS, DROP_BORN_MS,
+  CLEAR_DRAW_MS,
   startDrill, drillBegin, drillGo, drillSkip, drillExit, drillRedo, drillGenPuzzle, drillGenTetris, simReach, finesseMin,
   drillReadAll, drillSave, fmtMs, DRILL_KEY, DRILL_WARM_N, DRILL_STACK_N, DRILL_SPRINT_LINES, tspinKind,
   DRILL_PRESS_LINES, DRILL_PRESS_MS, drillGhost, ghostTime, drillGhostDelta, drillThink, drillStep,
