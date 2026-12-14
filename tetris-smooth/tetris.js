@@ -235,15 +235,26 @@ const HANDLING = {
   turbo:  { name: '很快', das: 125, arr: 40 },
   max:    { name: '极快', das: 115, arr: 34 },
 };
-const HANDLING_KEY = 'smooth.handling.v1';
-let handling = 'fast';
-try { const h = localStorage.getItem(HANDLING_KEY); if (HANDLING[h]) handling = h; } catch { /* 读不到就用默认 */ }
-let DAS = HANDLING[handling].das;
-let ARR = HANDLING[handling].arr;
-function setHandling(k){
-  if (!HANDLING[k]) return;
-  handling = k; DAS = HANDLING[k].das; ARR = HANDLING[k].arr;
-  try { localStorage.setItem(HANDLING_KEY, k); } catch { /* 存不了就算了 */ }
+// 旧档位只在没有独立设置时读取。
+const moveDefaults = { startDelay: 100, repeatGap: 45, stopDelay: 0 };
+const moveKey = nsKey('horizontal.v2');
+const moveConfig = { ...moveDefaults };
+try {
+  const saved = JSON.parse(localStorage.getItem(moveKey));
+  const old = HANDLING[localStorage.getItem('smooth.handling.v1')];
+  if (saved){
+    for (const key of Object.keys(moveDefaults)){
+      const slider = document.getElementById(key);
+      if (Number.isInteger(saved[key]) && saved[key] >= +slider.min && saved[key] <= +slider.max)
+        moveConfig[key] = saved[key];
+    }
+  } else if (old && old.das){
+    moveConfig.startDelay = old.das;
+    moveConfig.repeatGap = old.arr;
+  }
+} catch {}
+function saveMoveConfig(){
+  try { localStorage.setItem(moveKey, JSON.stringify(moveConfig)); } catch {}
 }
 // 软降速度倍率。20 → 6：20 倍时 1 级每格 50ms、一秒掉 20 行，按住跟落底分不出来（用户：软降要的是加速，不是到底）。
 // 6 倍：1 级每格约 170ms，看得清一格格往下走，松手就恢复
@@ -1049,7 +1060,7 @@ function animatePiece(p, dx, dy, turn = 0){
     motion[axis] = { start, offset, ms };
   }
   add('angle', turn * Math.PI / 2, turnSpeed.ms);
-  add('x', dx, slideSpeed.ms);
+  add('x', dx, Math.min(slideSpeed.ms, moveConfig.repeatGap));
   add('y', dy, Math.min(150, gravityFor(game.level) / SOFT_DROP_FACTOR));
   drawNow = true;
 }
@@ -9962,6 +9973,7 @@ function tick(now){
   const r = step(dt);
   if (motion && motion.piece !== game.piece) motion = null;
   if (r === 'stop'){
+    coast = null;
     draw();
     needsDraw = false;
     cancelAnimationFrame(rafId);      // 停着就别空转了，恢复时再拉起来
@@ -10001,7 +10013,22 @@ const repeat = { left: 0, right: 0, started: { left: false, right: false } };
 // 两边同时按着：后按的那个方向说了算。原来两边各连发各的，方块在两格之间来回抖、
 // 哪边都不走（左手还压着左、右手去按右时就会这样）
 let lastDir = 'left';
+// 松手后的短暂延续只属于当前块。新输入、换块和暂停都会取消它。
+let coast = null;
 function handleAutoRepeat(dt){
+  if (coast){
+    const now = performance.now();
+    if (coast.piece !== game.piece || now > coast.end + 40) coast = null;
+    else {
+      let steps = 0;
+      while (coast.next <= Math.min(now, coast.end) && steps < 2){
+        tryMove(coast.dx, 0);
+        coast.next += moveConfig.repeatGap;
+        steps++;
+      }
+      if (now >= coast.end || coast.next > coast.end) coast = null;
+    }
+  }
   for (const dir of ['left', 'right']){
     if (!held[dir]) continue;
     if (held.left && held.right && dir !== lastDir) continue;
@@ -10009,11 +10036,12 @@ function handleAutoRepeat(dt){
     // 而画面卡着你看不到，等你看到想松手，方块已经冲过头了（「松开停不准」）。
     // 连发只认最多 40ms（两帧多一点）的时长，一帧最多走 2 格，补不上的丢掉 —— 卡一下就是慢一下，不会瞬移
     repeat[dir] += Math.min(dt, 40);
-    const thresh = repeat.started[dir] ? ARR : DAS;
+    let thresh = repeat.started[dir] ? moveConfig.repeatGap : moveConfig.startDelay;
     let n = 0;
     while (repeat[dir] >= thresh){
       repeat[dir] -= thresh;
       repeat.started[dir] = true;
+      thresh = moveConfig.repeatGap;
       tryMove(dir === 'left' ? -1 : 1, 0);
       if (++n >= 2){ repeat[dir] = Math.min(repeat[dir], thresh - 1); break; }
     }
@@ -10032,6 +10060,7 @@ function press(dir){
   if (game.over || game.paused) return;
   const d = evMirror() ? (dir === 'left' ? 'right' : 'left') : dir;
   pressedAs[dir] = d;
+  coast = null;
   held[d] = true;
   // 起步计时从「手指按下」算，不从「下一帧」算：下一帧加进来的 dt 包含按下之前那段（最多一帧，卡帧时更长），
   // 原来直接从 0 累加，起步时长每次差 0~十几 ms，有时提前越线 —— 轻点偶尔走 2 格、按住起步时快时慢。
@@ -10047,6 +10076,16 @@ function release(dir){
   if (nes) return nesRelease(dir);
   const d = pressedAs[dir] || dir;
   pressedAs[dir] = dir;
+  if (held[d] && !(held.left && held.right) && !game.paused && !game.frozen && game.piece){
+    if (moveConfig.stopDelay && repeat.started[d]){
+      const now = performance.now();
+      coast = { piece: game.piece, dx: d === 'left' ? -1 : 1,
+        next: now + Math.max(0, moveConfig.repeatGap - repeat[d]), end: now + moveConfig.stopDelay };
+    } else if (motion?.x){
+      delete motion.x;
+      needsDraw = drawNow = true;
+    }
+  }
   held[d] = false;
   repeat[d] = 0;
   repeat.started[d] = false;
@@ -10064,6 +10103,7 @@ function release(dir){
 // 镜像开关的那一刻把两路都松掉。上面记的那份能兜住正常的按下-松手，
 // 但手指正按着的时候事件切换，按下和松手分处两种状态，只能在这里一并清干净。
 function clearHeld(){
+  coast = null;
   held.left = held.right = false;
   repeat.left = repeat.right = 0;
   repeat.started.left = repeat.started.right = false;
@@ -10663,19 +10703,31 @@ function buildMotionOptions(id, setting){
 function buildHandlingPanel(){
   buildMotionOptions('turnOpts', turnSpeed);
   buildMotionOptions('slideOpts', slideSpeed);
-  const hw = $('handOpts');
-  if (!hw) return;
-  hw.innerHTML = '';
-  for (const k of Object.keys(HANDLING)){
-    const b = document.createElement('button');
-    b.className = 'seg-btn' + (k === handling ? ' on' : '');
-    b.setAttribute('aria-pressed', String(k === handling));
-    b.textContent = HANDLING[k].name;
-    b.addEventListener('click', () => { setHandling(k); buildHandlingPanel(); });
-    hw.appendChild(b);
+  function sync(){
+    for (const key of Object.keys(moveDefaults)){
+      const input = $(key);
+      input.value = moveConfig[key];
+      const label = moveConfig[key] ? moveConfig[key] + ' 毫秒' : '立即';
+      $(key + 'Value').textContent = label;
+      input.setAttribute('aria-valuetext', label);
+    }
   }
-  const tip = $('handTip');
-  if (tip) tip.textContent = '按住 ' + DAS + 'ms 开始连发，之后每 ' + ARR + 'ms 走一格' + (handling === 'fast' ? '（默认）' : '');
+  for (const key of Object.keys(moveDefaults)){
+    $(key).oninput = event => {
+      moveConfig[key] = event.target.valueAsNumber;
+      saveMoveConfig();
+      sync();
+    };
+  }
+  function preset(values){
+    Object.assign(moveConfig, values);
+    saveMoveConfig();
+    sync();
+  }
+  $('resetMove').onclick = () => preset(moveDefaults);
+  // NTSC NES 横移按 16 帧起步，6 帧连发，取整到毫秒。
+  $('classicMove').onclick = () => preset({ startDelay: 266, repeatGap: 100, stopDelay: 0 });
+  sync();
 }
 function buildAudioPanel(){
   buildHandlingPanel();
@@ -11084,7 +11136,7 @@ window.__tetris = { game, PIECES, TRACKS, SFX_PACKS, CRAZY, NS,
   hitPower, hitColor, get lastHit(){ return lastHit; }, get glows(){ return glows; },
 
   openRestartSheet, closeRestartSheet, restartPick,
-  HANDLING, setHandling, get handling(){ return handling; }, get DAS(){ return DAS; }, get ARR(){ return ARR; },
+  get DAS(){ return moveConfig.startDelay; }, get ARR(){ return moveConfig.repeatGap; }, get stopDelay(){ return moveConfig.stopDelay; },
   NES_PIECES, NES_GRAVITY, NES_LINE_SCORE, NES_FRAME, NES_DAS, NES_ARR, NES_KEY, nesGravity, nesFirstLevelUp, nesTier,
   startNes, nesHud, nesEnd, nesFrame, nesHardDrop, nesRoll, nesLock, nesFits, nesAre, nesStep, nesRotate, nesPress, nesRelease, nesRecords, openNesSheet, get nes(){ return nes; },
   VS_LEVELS, VS_KEY, vsAttack, vsSimMatch, startVs, vsEnd, vsStep, vsOnLock, vsRecords, openVsSheet, vsBotMove,

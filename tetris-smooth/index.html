@@ -20,7 +20,14 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../tetris/tetris.css?v=ffd9e36d">
-<style>.k{transition:transform 50ms ease-out}.k.active,.k:active{transform:translateY(2px) scale(.98)}</style>
+<style>.k{transition:transform 50ms ease-out}.k.active,.k:active{transform:translateY(2px) scale(.98)}
+.move-tune{margin:0 0 14px}
+.move-tune label{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.move-tune output{color:#67e8f9;font-variant-numeric:tabular-nums}
+.move-tune input{display:block;width:100%;margin:0;height:36px;accent-color:#22d3ee;touch-action:none}
+.move-tune .pr-tip{margin:0 0 10px;font-size:11.5px}
+.move-tune button{width:100%;min-height:38px}
+</style>
 </head>
 <body>
 <div class="topline"></div>
@@ -466,11 +473,25 @@
       </div>
       <span class="sheet-lb">变换速度</span>
       <div class="seg seg-3" id="turnOpts" role="group" aria-label="变换速度"></div>
-      <span class="sheet-lb">左右移动 · 单格滑动速度</span>
-      <div class="seg seg-3" id="slideOpts" role="group" aria-label="单格滑动速度"></div>
-      <span class="sheet-lb">左右移动 · 长按连发速度</span>
-      <div class="seg seg-3" id="handOpts" role="group" aria-label="长按连发速度"></div>
-      <p class="pr-tip hand-tip" id="handTip"></p>
+      <span class="sheet-lb">左右移动 · 时间越短，响应越快</span>
+      <div class="move-tune">
+        <label for="startDelay">起步响应<output id="startDelayValue" for="startDelay"></output></label>
+        <input id="startDelay" type="range" min="0" max="270" step="1">
+        <p class="pr-tip">按下立即走一格，再等多久走第二格。太短容易多走。</p>
+        <label for="repeatGap">连移间隔<output id="repeatGapValue" for="repeatGap"></output></label>
+        <input id="repeatGap" type="range" min="10" max="100" step="1">
+        <p class="pr-tip">持续按住时，每走一格需要的时间。</p>
+        <label for="stopDelay">松手停下<output id="stopDelayValue" for="stopDelay"></output></label>
+        <input id="stopDelay" type="range" min="0" max="100" step="5">
+        <p class="pr-tip">只在连移后生效。延迟越长，松手后越容易多走几格。</p>
+        <div class="aid-row">
+          <button class="row-btn" id="resetMove" type="button">手机默认</button>
+          <button class="row-btn" id="classicMove" type="button">经典世锦赛</button>
+        </div>
+        <p class="pr-tip">经典世锦赛参考 NES 横移节奏，起步 266 毫秒，每格 100 毫秒，松手即停。仅调整以上三项。</p>
+      </div>
+      <span class="sheet-lb">单格滑动动画 · 只影响画面</span>
+      <div class="seg seg-3" id="slideOpts" role="group" aria-label="单格滑动动画"></div>
       <p class="pr-tip hand-tip">落底始终瞬间完成，不受动画速度影响。</p>
       <!-- std-only:start -->
       <span class="sheet-lb">普通局辅助（默认都关）</span>
@@ -495,7 +516,7 @@
 
 </div>
 
-<script src="tetris.js?v=4290dcf8"></script>
+<script src="tetris.js?v=f60ae6c7"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {
