@@ -10437,6 +10437,7 @@ function toggleStylePanel(open){
   const show = open === undefined ? el.hidden : open;
   if (show){
     el.hidden = false;
+    el.querySelector('.sheet-box').scrollTop = 0;
     buildStylePanel();
     requestAnimationFrame(buildStylePanel);   // 首帧 canvas 还没量到宽高
   } else {
@@ -11078,6 +11079,9 @@ function init(){
   $('overlay').dataset.mode = 'start';
   $('overlay').classList.add('show');
   draw();
+  if (new URLSearchParams(location.search).get('panel') === 'movement'){
+    toggleStylePanel(true);
+  }
 }
 
 // 调试出口：在控制台里能看棋盘和当前块，排查手感问题用
