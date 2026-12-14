@@ -49,7 +49,8 @@
 
   .grid{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+    max-width: 460px;
+    margin: 0 auto;
     gap: 18px;
     padding-bottom: 56px;
   }
@@ -135,12 +136,6 @@
   .deco i.off{ background: rgba(120,160,255,.11); box-shadow: none; }
 
   /* 未上线的占位卡 */
-  .card.soon{ border-style: dashed; }
-  .card.soon h2, .card.soon .en{ color: var(--ink-dim); }
-  .card.soon h2{ font-weight: 500; }
-  .card.soon p{ color: var(--ink-dim); }
-  .card.soon .meta .chip{ border-style: dashed; }
-
   footer{
     border-top: 1px solid var(--line);
     padding: 22px 0 40px;
@@ -166,28 +161,12 @@
   <header class="hero">
     <span class="chip">打开就玩 · 不用下载</span>
     <h1>小游戏<span class="neon">合集</span></h1>
-    <p>浏览器里跑的几个小游戏。手机和电脑都能玩，分数存在你自己这台设备上。想起来就摸一把。</p>
+    <p>点击卡片开始游戏，横移和变换速度可在设置里调整。</p>
   </header>
 
   <main class="grid">
 
-    <a class="card live" href="tetris/" style="--tint:rgba(34,211,238,.17); --glow:rgba(34,211,238,.18)">
-      <div class="deco">
-        <i style="--c:#22d3ee"></i><i style="--c:#22d3ee"></i><i style="--c:#22d3ee"></i><i style="--c:#22d3ee"></i>
-        <i class="off"></i><i style="--c:#a855f7"></i><i style="--c:#a855f7"></i><i class="off"></i>
-        <i style="--c:#fbbf24"></i><i style="--c:#fbbf24"></i><i class="off"></i><i class="off"></i>
-      </div>
-      <h2>俄罗斯方块</h2>
-      <span class="en">TETRIS</span>
-      <p>标准的那一套：7-bag 发牌、SRS 旋转带踢墙、暂存、落点虚影、T-spin 和连消加分。手机可以滑、可以点按钮。</p>
-      <div class="meta">
-        <span class="go">开玩 →</span>
-        <span class="chip">单人</span>
-        <span class="chip">键盘 / 触屏</span>
-      </div>
-    </a>
-
-    <a class="card live" href="tetris-smooth/?v=movement2" style="--tint:rgba(167,139,250,.20); --glow:rgba(167,139,250,.22)">
+    <a class="card live" href="tetris-smooth/?v=c1643838" style="--tint:rgba(167,139,250,.20); --glow:rgba(167,139,250,.22)">
       <div class="deco">
         <i class="off"></i><i style="--c:#c4b5fd"></i><i class="off"></i><i class="off"></i>
         <i style="--c:#a78bfa"></i><i style="--c:#a78bfa"></i><i style="--c:#a78bfa"></i><i class="off"></i>
@@ -203,58 +182,10 @@
       </div>
     </a>
 
-    <a class="card live" href="crazy/" style="--tint:rgba(255,145,40,.18); --glow:rgba(255,120,20,.22)">
-      <div class="deco">
-        <i style="--c:#ffd23f"></i><i style="--c:#ffd23f"></i><i class="off"></i><i style="--c:#f97316"></i>
-        <i class="off"></i><i style="--c:#f97316"></i><i style="--c:#ffd23f"></i><i style="--c:#ffd23f"></i>
-        <i style="--c:#f43f5e"></i><i class="off"></i><i style="--c:#f43f5e"></i><i class="off"></i>
-      </div>
-      <h2>疯狂方块</h2>
-      <span class="en">CRAZY</span>
-      <p>同一套玩法，加了三样东西：随机触发的 FEVER（二十秒四倍分、灰线暂停）、金色方块（这一下三倍）、还有快被顶死时救你一把的行雨。分数和成绩跟标准版完全分开。</p>
-      <div class="meta">
-        <span class="go">开玩 →</span>
-        <span class="chip">单人</span>
-        <span class="chip">爆分</span>
-      </div>
-    </a>
-
-    <a class="card live" href="minesweeper/" style="--tint:rgba(74,222,128,.15); --glow:rgba(74,222,128,.16)">
-      <div class="deco">
-        <i style="--c:#60a5fa"></i><i style="--c:#4ade80"></i><i class="off"></i><i style="--c:#fb7185"></i>
-        <i class="off"></i><i style="--c:#fbbf24"></i><i style="--c:#60a5fa"></i><i class="off"></i>
-        <i style="--c:#22d3ee"></i><i class="off"></i><i class="off"></i><i style="--c:#c084fc"></i>
-      </div>
-      <h2>扫雷</h2>
-      <span class="en">MINESWEEPER</span>
-      <p>首点一定安全，空白自动摊开，点数字能一次翻开周围。长按插旗，三档难度，通关记最快用时。</p>
-      <div class="meta">
-        <span class="go">开玩 →</span>
-        <span class="chip">单人</span>
-        <span class="chip">三档难度</span>
-      </div>
-    </a>
-
-    <!-- 泡泡龙（bubble/）和黑八（pool/）暂不从合集页进：这两个还不够成熟。
-         页面本身没动，直接访问照常能玩，SW 也照常缓存；卡片要恢复就翻 git 历史，
-         别在这儿手写回来——卡片里带 --tint/--glow 这些内联变量，手抄容易抄漏。 -->
-
-    <div class="card soon" style="--tint:rgba(74,222,128,.07)">
-      <div class="deco">
-        <i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i>
-        <i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i>
-        <i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i>
-      </div>
-      <h2>下一个</h2>
-      <span class="en">COMING SOON</span>
-      <p>贪吃蛇、2048、打砖块……想玩哪个就加哪个，加一款只是多一个文件夹。</p>
-      <div class="meta"><span class="chip">还没做</span></div>
-    </div>
-
   </main>
 
   <footer>
-    全部是纯前端的，没有后端也没有账号，<b>分数只存在你这台设备的浏览器里</b>，换台设备就从零开始。<br>
+    无需账号，<b>分数只存在你这台设备的浏览器里</b>，换台设备就从零开始。<br>
     <span class="mono">托管在 GitHub Pages · 手机加到主屏幕可以当 App 用</span>
   </footer>
 
