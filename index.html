@@ -135,7 +135,8 @@
   .deco i{ border-radius: 2.5px; background: var(--c, #22d3ee); box-shadow: 0 0 9px var(--c, #22d3ee); }
   .deco i.off{ background: rgba(120,160,255,.11); box-shadow: none; }
 
-  /* 未上线的占位卡 */
+  .deco.bubbles i{border-radius:50%;background:radial-gradient(circle at 30% 25%,white,var(--c) 38%,#102238)}
+  .bubbles i:nth-child(n+5){transform:translateX(7px)}
   footer{
     border-top: 1px solid var(--line);
     padding: 22px 0 40px;
@@ -161,7 +162,7 @@
   <header class="hero">
     <span class="chip">打开就玩 · 不用下载</span>
     <h1>小游戏<span class="neon">合集</span></h1>
-    <p>点击卡片开始游戏，横移和变换速度可在设置里调整。</p>
+    <p>选一款游戏，点开就能玩。</p>
   </header>
 
   <main class="grid">
@@ -182,6 +183,16 @@
       </div>
     </a>
 
+    <a class="card live" href="bubble/?v=duel1" style="--tint:rgba(45,212,191,.20); --glow:rgba(45,212,191,.22)">
+      <div class="deco bubbles" aria-hidden="true">
+        <i style="--c:#22d3ee"></i><i style="--c:#fbbf24"></i><i style="--c:#fb7185"></i><i style="--c:#22d3ee"></i>
+        <i style="--c:#a78bfa"></i><i style="--c:#22d3ee"></i><i style="--c:#fbbf24"></i>
+      </div>
+      <h2>泡泡龙</h2>
+      <span class="en">BUBBLE DUEL</span>
+      <p>借墙反弹，连起三颗同色泡泡。打断连接，让整串掉落，挑战最高分或和机器人轮流出手。</p>
+      <div class="meta"><span class="go">开玩 →</span><span class="chip">积分模式</span><span class="chip">人机对战</span></div>
+    </a>
   </main>
 
   <footer>

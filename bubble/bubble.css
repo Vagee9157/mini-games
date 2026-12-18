@@ -6,7 +6,7 @@
   display: grid;
   place-items: center;
   position: relative;
-  touch-action: none;       /* 拖着瞄准时别让页面跟着滚 */
+  touch-action: manipulation;       /* 拖着瞄准时别让页面跟着滚 */
 }
 
 #board{
@@ -45,7 +45,7 @@
   .game{ gap: 6px; }
   .bar{ padding: 6px 2px 0; }
   .hint{ display: none; }
-  .pad{ position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 104px; }
+  .pad{ flex-direction:column; position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 104px; }
   .boardwrap{ padding-right: 116px; }
 }
 
@@ -77,7 +77,7 @@
   100%{ opacity: 0; transform: translate(-50%, -26px) scale(.98); }
 }
 
-/* ── 关卡制新增 ── */
+
 
 /* 道具栏：三个槽位，有货才亮 */
 .powerbar{ display: flex; gap: 8px; }
@@ -101,13 +101,6 @@
 .pw.has:active{ transform: translateY(1px) scale(.96); }
 .pw canvas{ display: block; }
 
-/* 星星 */
-.stars{ display: flex; justify-content: center; gap: 8px; margin: 2px 0 12px; }
-.star{ font-size: 30px; line-height: 1; color: rgba(255,255,255,.16); }
-.star.on{ color: #facc15; text-shadow: 0 0 18px rgba(250,204,21,.55); }
-
-.prog{ font-family: var(--mono); font-size: 12px; color: var(--ink-dim); margin: 2px 0 14px; }
-.prog b{ color: var(--ink); }
 .pbtn.ghost{
   background: rgba(255,255,255,.05);
   color: var(--ink-soft);
@@ -116,41 +109,39 @@
   margin-top: 8px;
 }
 
-/* 选关面板 */
-.lvsheet{
-  position: fixed; inset: 0; z-index: 40;
-  display: flex; align-items: flex-end; justify-content: center;
-  background: rgba(4,7,14,.72);
-}
-.lvsheet[hidden]{ display: none; }
-.lvbox{
-  width: min(520px, 100%);
-  max-height: 82vh;
-  overflow: auto;
-  background: var(--panel-2, #0e1420);
-  border: 1px solid var(--line);
-  border-radius: 20px 20px 0 0;
-  padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
-}
-.lvtop{ display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-.lvtop h3{ margin: 0; font-size: 16px; flex: 1; }
-.lvstars{ font-family: var(--mono); font-size: 12px; color: #facc15; }
-.lvgrid{ display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
-.lv{
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 10px 4px 8px; margin: 0;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: linear-gradient(150deg, rgba(255,255,255,.07), rgba(255,255,255,.02)), rgba(20,28,44,.85);
-  cursor: pointer;
-}
-.lv b{ font-family: var(--mono); font-size: 18px; color: var(--ink); }
-.lv i{ font-style: normal; font-size: 11px; color: var(--ink-dim); }
-.lv u{ text-decoration: none; font-size: 11px; color: #facc15; letter-spacing: 1px; }
-.lv.cur{ border-color: rgba(34,211,238,.5); box-shadow: 0 0 0 1px rgba(34,211,238,.25); }
-.lv.locked{ opacity: .38; cursor: default; }
-.lv.locked u{ color: var(--ink-dim); }
-.lv:not(.locked):active{ transform: translateY(1px); }
 
-/* 竞技结束面板四格塞得下 */
-.card .final{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+#board{touch-action:none}
+.boardwrap{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.pad{display:flex;align-items:center;gap:8px}
+.pad .k{flex:1;min-height:46px;font-size:14px}
+.pad button:disabled{opacity:.45}
+#powerBar{gap:5px}
+#powerBar .pw{width:clamp(32px,10vw,46px);height:42px}
+#powerBar:empty{display:none}
+.overlay.show{overflow:auto;display:flex;flex-direction:column;align-items:center;background:radial-gradient(ellipse at top,#113047,#0a1020 65%)}
+.overlay .card{margin:auto;width:100%;max-width:320px}
+.overlay h2{font-size:28px}
+.overlay .pbtn{width:100%;font-size:14px;font-weight:700;min-height:44px}
+.overlay .record{margin:8px 0 16px;color:var(--ink-dim)}
+.record b{color:#67e8f9}
+.divider{display:flex;align-items:center;gap:12px;font-size:13px;letter-spacing:.1em;color:#e9d5ff}
+.divider:before,.divider:after{content:"";height:1px;flex:1;background:#a78bfa50}
+#bots{display:flex;gap:8px;margin:12px 0 8px}
+#bots button{flex:1;border:1px solid #ffffff25;background:#ffffff06;border-radius:12px;color:inherit;min-height:42px;cursor:pointer}
+#bots [aria-pressed="true"]{background:#a78bfa30;color:#e9d5ff;border-color:#c4b5fd}
+#botInfo{font-size:12px;margin-bottom:10px}
+.pbtn.duel{background:linear-gradient(165deg,#ddd6fe,#a78bfa);box-shadow:0 4px 22px #8b5cf638}
+.orb{display:flex;justify-content:center;margin:8px auto 14px}
+.orb i{--c:#22d3ee;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 31% 23%,white 3%,var(--c) 32%,#11203e 95%);box-shadow:inset 0 0 5px var(--c),0 0 24px color-mix(in srgb,var(--c) 25%,transparent)}
+.orb i:nth-child(2){--c:#fbbf24;margin:-11px -3px 0;z-index:1}
+.orb i:last-child{--c:#c084fc}
+.card .final{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.hint{font-size:11px;min-height:16px}
+.game:has(.overlay.show) :is(.hud,.pad,.hint){display:none}
+@media(max-height:550px){.orb{display:none}}
+
+.pad .k:not(:disabled){color:var(--ink)}
+.pad .hot:not(:disabled){color:#a5f3fc;border-color:#22d3ee88}
+.hud .cell span{letter-spacing:.03em;font-size:10px}
+@media(max-width:370px){.hud .cell{padding-inline:2px}.hud .cell b{font-size:14px}.hud .cell span{font-size:9px}}
+@media(orientation:landscape) and (max-height:600px){.pad .k{width:100%}.powerbar{flex-wrap:wrap}}

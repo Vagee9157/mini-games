@@ -1,7 +1,4 @@
-/* 泡泡龙 —— 关卡制。
-   六边形交错网格、瞄准发射、同色三连消、悬空整串掉落；
-   在这之上是关卡布局、石头/冰冻障碍、救援目标、三种道具、连击倍数。
-   渲染沿用俄罗斯方块那套：固定的泡泡画进离屏层，每帧只画飞行的那颗和准星。 */
+/* 泡泡龙 · 单人积分与轮流对战 */
 (() => {
 'use strict';
 
@@ -12,115 +9,39 @@ const SPEED = 1050;        // 泡泡飞行速度 px/秒
 const SQ3 = Math.sqrt(3);
 
 const COLORS = ['#22d3ee', '#fbbf24', '#a855f7', '#f43f5e', '#4ade80'];
-const PROG_KEY = 'bubble.prog.v2';
+
 const BEST_KEY = 'bubble.best.v2';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-// 每关一张手工布局 + 一个目标。地图用字符画，一行一个字符串：
-//   .  空       a~e  普通泡（颜色 0~4）      A~E  冰冻泡（要震两次才化）
-//   #  石头泡（打不消，只能靠断开掉下去）     *  目标物（救出去才算数）
-// 偶数行 8 格、奇数行 7 格，解析时会自己对齐，不用数得很准。
-//
-// colors  这关用几种颜色（发射器只会发盘面上还存在的颜色）
-// shots   发射次数预算，剩得越多星越高
-// push    每几发整体压下来一行，0 = 不压
-// goal    'clear' 清空所有能消的 / 'rescue' 把目标物全救下来
-const LEVELS = [
-  // 排布的铁律：同色要成块。盘面上没有成对的同色，玩家就永远补不出第三颗，
-  // 那种交替色的棋盘格看着规整，实际是死局。
-  // 冰冻泡只要震裂一次就化开（hp 1），所以每片冰下面都得压着能消的普通泡。
-
-  // ── 1-4 入门：三色，纯消除 ──
-  { name:'开场', colors:3, shots:19, push:0, goal:'clear', rows:[
-    'aaabbccc','aabbbcc','aaabbccc' ]},
-  { name:'三带', colors:3, shots:19, push:0, goal:'clear', rows:[
-    'aaaabbbb','cccaabb','bbbccaaa','..bbcc.' ]},
-  { name:'阶梯', colors:3, shots:19, push:0, goal:'clear', rows:[
-    'aaaabbbb','.aabbcc','..bbcc.','...cc..' ]},
-  { name:'蜂巢', colors:3, shots:29, push:0, goal:'clear', rows:[
-    'aabbccaa','aabbcca','bbccaabb','bbccaab','ccaabbcc' ]},
-
-  // ── 5-8 石头登场：打不消，只能靠断开让它掉 ──
-  { name:'石门', colors:3, shots:19, push:0, goal:'clear', rows:[
-    '##aabb##','#aabbc#','aabbccaa','.bbcca.' ]},
-  // 石头别横着连成一整排 —— 那样上半部分永远够不着，是死锁。
-  // 留口子要留「空格」，填成泡泡那行照样是满的，打不上去。
-  { name:'夹心', colors:3, shots:29, push:0, goal:'clear', rows:[
-    'aaabbbcc','#.bbb.#','ccbbbaaa','..bbcc.' ]},
-  { name:'立柱', colors:3, shots:27, push:0, goal:'clear', rows:[
-    'aa##bb##','aaabbbc','##cc##aa','.cccaa.' ]},
-  { name:'碉堡', colors:4, shots:35, push:0, goal:'clear', rows:[
-    '#aabbcc#','#aabbc#','##ccdd##','.ccdd..' ]},
-
-  // ── 9-12 冰冻登场：震一次就化，化完还得再消掉 ──
-  { name:'初霜', colors:3, shots:33, push:0, goal:'clear', rows:[
-    'AAABBCcc','aabbbcc','aaabbccc' ]},
-  { name:'冰层', colors:3, shots:25, push:0, goal:'clear', rows:[
-    'AAABBCCC','aabbbcc','AAABBCCC','.bbcc..' ]},
-  { name:'寒潮', colors:4, shots:31, push:0, goal:'clear', rows:[
-    'AAABBBcc','aabbbcc','ccddaabb','.ccdda.' ]},
-  { name:'冰封', colors:4, shots:35, push:0, goal:'clear', rows:[
-    'AABBCCDD','aabbccd','AABBCCDD','aabbccd','..bbcc.' ]},
-
-  // ── 13-16 救援：把星星下面掏空，让它掉下来 ──
-  { name:'吊笼', colors:3, shots:19, push:0, goal:'rescue', rows:[
-    'aaabbccc','aabbbcc','a.*..*.a','.aabbc.' ]},
-  { name:'鸟巢', colors:3, shots:21, push:0, goal:'rescue', rows:[
-    '#aabbcc#','aabbbcc','a.*.*.a','.aabbc.','...*...' ]},
-  // 星星别用石头夹着：石头只要还连着上面就不掉，星星等于被钉死在那儿
-  { name:'深井', colors:4, shots:33, push:0, goal:'rescue', rows:[
-    'aabbccdd','aabbccd','aa*bb*dd','.aabbc.','...*...' ]},
-  { name:'冰窟', colors:4, shots:31, push:0, goal:'rescue', rows:[
-    'AABBCCDD','aabbccd','a.*..*.a','.aabbc.','..*.*..' ]},
-
-  // ── 17-20 收官：五色、混合障碍、开始压行 ──
-  { name:'万花筒', colors:5, shots:41, push:0, goal:'clear', rows:[
-    'aabbccdd','eeaabbc','ccddeeaa','.bbccd.' ]},
-  { name:'迷宫', colors:4, shots:29, push:14, goal:'clear', rows:[
-    '#aabb#cc','#aabbc#','dd##aabb','.ddaab.' ]},
-  { name:'囚笼', colors:4, shots:37, push:0, goal:'rescue', rows:[
-    '##aabb##','aabbccd','a.*bb*.d','.aabbc.','...*...' ]},
-  { name:'终局', colors:5, shots:43, push:0, goal:'clear', rows:[
-    'AAABBBcc','aabbbcc','ccddeeaa','.ccdde.' ]},
-];
-
-// ── 格子 ──
-// null 或 { t, c, hp }
-//   t 'n' 普通 / 's' 石头 / 'i' 冰冻 / 'g' 目标物
-//   c 颜色下标（石头和目标物是 -1）
 const isPop  = (b) => !!b && b.t === 'n';          // 能参与同色消除的
 const isHard = (b) => !!b && (b.t === 's' || b.t === 'g');
-
-function parseChar(ch){
-  if (ch === '.' || ch === ' ') return null;
-  if (ch === '#') return { t:'s', c:-1 };
-  if (ch === '*') return { t:'g', c:-1 };
-  const lo = 'abcde'.indexOf(ch);
-  if (lo >= 0) return { t:'n', c:lo };
-  const hi = 'ABCDE'.indexOf(ch);
-  if (hi >= 0) return { t:'i', c:hi, hp:1 };   // 震一次就化，两次的话预算算不过来
-  return null;
-}
 
 // ── 状态 ──
 let grid = [];
 let R = 24, W = 0, H = 0;
-let MODE = 'arcade';                // 'arcade' 竞技无尽 / 'levels' 闯关
-let lvIdx = 0, lv = null;
+let MODE = 'arcade', lv = null;
+const ROUNDS = 12;
+const bots = [
+  { name:'新手', samples:9, spread:.72, error:.095, tip:'只打直线，偶尔瞄偏' },
+  { name:'进阶', samples:23, spread:1.04, error:.065, tip:'会换球，能借墙反弹' },
+  { name:'高手', samples:91, spread:1.35, error:0, tip:'会计算整串掉落的得分' }
+];
+let selected = 1, difficulty = 1, botScore = 0, botTurn = false, botWait = 0;
+let menu = true, humanAim = -Math.PI / 2;
 let best = 0, wave = 0;             // 竞技模式：历史最高分 / 已经压下来几行
 let cur = null, next = null;        // { c } 或 { power:'bomb'|'rainbow'|'laser' }
 let shot = null;
 let aim = -Math.PI / 2, aiming = false;
-let score = 0, shotsLeft = 0, fired = 0, combo = 0, rescued = 0, needRescue = 0;
+let score = 0, fired = 0, combo = 0, rescued = 0;
 let powers = [];                    // 手上的道具，最多 3 个
 let over = false, won = false, started = false;
 let pops = [], floats = [];         // 消除动画 / 飘字
 let staticDirty = true, needsDraw = true;
 let aimPath = [];
 let rafId = 0, lastT = 0;
-let prog = { unlocked: 1, stars: {} };
+
 
 const canvas = $('board');
 const ctx = canvas.getContext('2d');
@@ -164,54 +85,6 @@ function ring(r0, c0, n){
   return [...seen].map(k => k.split(',').map(Number));
 }
 
-// ── 进度存档 ──
-function readProg(){
-  try {
-    const d = JSON.parse(localStorage.getItem(PROG_KEY) || 'null');
-    if (d && typeof d.unlocked === 'number') return { unlocked: d.unlocked, stars: d.stars || {} };
-  } catch { /* 坏数据就从头来 */ }
-  return { unlocked: 1, stars: {} };
-}
-function writeProg(){
-  try { localStorage.setItem(PROG_KEY, JSON.stringify(prog)); } catch { /* 忽略 */ }
-}
-const starsOf = (i) => prog.stars[i] || 0;
-const totalStars = () => LEVELS.reduce((s, _, i) => s + starsOf(i), 0);
-
-// ── 装关卡 ──
-function loadLevel(i){
-  MODE = 'levels';
-  lvIdx = clamp(i, 0, LEVELS.length - 1);
-  lv = LEVELS[lvIdx];
-  grid = [];
-  for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
-  needRescue = 0;
-  lv.rows.forEach((line, r) => {
-    if (r >= ROWS) return;
-    for (let c = 0; c < colsIn(r); c++){
-      const b = parseChar(line[c] || '.');
-      if (!b) continue;
-      if (b.c >= lv.colors) b.c = b.c % lv.colors;   // 布局里写超色号就绕回来
-      grid[r][c] = b;
-      if (b.t === 'g') needRescue++;
-    }
-  });
-  score = 0; fired = 0; combo = 0; rescued = 0;
-  shotsLeft = lv.shots;
-  powers = [];
-  over = false; won = false; started = true;
-  shot = null; pops = []; floats = [];
-  cur = { c: pickColor() }; next = { c: pickColor() };
-  $('overlay').classList.remove('show');
-  staticDirty = true; needsDraw = true;
-  traceAim(); syncHud();
-  lastT = performance.now();
-  if (!rafId) rafId = requestAnimationFrame(tick);
-}
-
-// 竞技模式：没有终点，活多久算多久。
-// 难度三条线一起爬 —— 颜色变多、压行变勤、新行开始掺障碍。
-// 数值挂在「已发射数」上：打得越久越难，跟闯关那套关卡预算完全分开。
 const ARC_PUSH0 = 8;        // 开局每 8 发压一行
 const ARC_PUSH_MIN = 3;     // 间隔压到 3 发就不再缩
 function arcadeTune(){
@@ -231,30 +104,39 @@ function arcadeTune(){
 function arcadeCell(){
   if (MODE === 'arcade'){
     if (Math.random() < lv.stone) return { t:'s', c:-1 };
-    if (Math.random() < lv.ice)   return { t:'i', c: pickColor(), hp:1 };
+    if (Math.random() < lv.ice)   return { t:'i', c: Math.floor(Math.random()*lv.colors), hp:1 };
   }
-  return { t:'n', c: pickColor() };
+  return { t:'n', c: Math.floor(Math.random()*lv.colors) };
 }
 
-function loadArcade(){
-  MODE = 'arcade';
+function begin(duel = false){
+  MODE = duel ? 'duel' : 'arcade';
+  difficulty = selected;
+  botScore = 0; botTurn = false; botWait = 0;
+  aiming = false; aim = humanAim = -Math.PI / 2;
+  menu = false;
+  $('toast').classList.remove('show');
   lv = { name:'竞技', colors:3, shots:Infinity, push:ARC_PUSH0, goal:'arcade', stone:0, ice:0 };
   grid = [];
   for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
-  score = 0; fired = 0; combo = 0; rescued = 0; needRescue = 0; wave = 0;
-  shotsLeft = Infinity;
+  score = 0; fired = 0; combo = 0; rescued = 0; wave = 0;
   powers = [];
   over = false; won = false; started = true;
   shot = null; pops = []; floats = [];
-  // 开局铺四行
-  for (let r = 0; r < 4; r++)
-    for (let c = 0; c < colsIn(r); c++)
-      grid[r][c] = { t:'n', c: (Math.random() * 3) | 0 };
+  if (duel){
+    lv.colors = 4; lv.push = 0;
+    fillDuel();
+  } else {
+    for (let r = 0; r < 4; r++)
+      for (let c = 0; c < colsIn(r); c++)
+        grid[r][c] = { t:'n', c: (Math.random() * 3) | 0 };
+  }
   cur = { c: pickColor() }; next = { c: pickColor() };
   $('overlay').classList.remove('show');
-  $('lvSheet').hidden = true;
+  layout();
   staticDirty = true; needsDraw = true;
-  arcadeTune(); traceAim(); syncHud();
+  if (!duel) arcadeTune();
+  traceAim(); syncHud();
   lastT = performance.now();
   if (!rafId) rafId = requestAnimationFrame(tick);
 }
@@ -271,13 +153,14 @@ function pickColor(){
 }
 
 // ── 发射 ──
-function fire(){
-  if (over || shot || !started || shotsLeft <= 0) return;
+function fire(robot = false){
+  if (menu || robot !== botTurn) return;
+  if (over || shot || !started) return;
   const a = clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06);
   shot = { x: W / 2, y: muzzleY(), vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED,
            c: cur.c, power: cur.power || null };
   cur = next; next = { c: pickColor() };
-  if (MODE === 'levels') shotsLeft--;
+  if (!botTurn) humanAim = aim;
   fired++;
   sfx(shot.power ? 'power' : 'shoot');
   syncHud();
@@ -285,6 +168,7 @@ function fire(){
 }
 
 function swap(){
+  if (menu || botTurn) return;
   if (over || shot || !started) return;
   const t = cur; cur = next; next = t;
   traceAim(); sfx('swap'); syncHud(); needsDraw = true;
@@ -292,6 +176,7 @@ function swap(){
 
 // 点道具栏：把道具装到手上（原来手里那颗退回去当下一颗）
 function armPower(i){
+  if (menu || MODE === 'duel') return;
   if (over || shot || !started) return;
   const p = powers[i];
   if (!p) return;
@@ -311,10 +196,13 @@ function grantPower(){
 
 function step(dt){
   if (!shot) return;
-  const s = dt / 1000;
-  let steps = Math.ceil(Math.hypot(shot.vx, shot.vy) * s / (R * 0.5));
-  steps = Math.max(1, Math.min(steps, 12));
-  for (let i = 0; i < steps && shot; i++) substep(s / steps);
+  // 瞄准线和实际飞行使用相同步长，避免不同帧率下反弹位置偏移。
+  const stride = R * .25;
+  shot.travel = (shot.travel || 0) + SPEED * dt / 1000;
+  while (shot && shot.travel >= stride){
+    shot.travel -= stride;
+    substep(stride / SPEED);
+  }
   needsDraw = true;
 }
 
@@ -362,17 +250,21 @@ function killCell(r, c, fall){
 const colorOf = (b) => b.t === 's' ? '#8a97ad' : b.t === 'g' ? '#facc15' : COLORS[b.c];
 
 // 落到最近的空格（必须挨着已有泡泡或在第一行，不然会浮着）
-function land(){
+function landing(x, y){
   const b = { r: -1, c: -1, d: Infinity };
   for (let r = 0; r < ROWS; r++){
     for (let c = 0; c < colsIn(r); c++){
       if (grid[r][c]) continue;
       if (r > 0 && !neighbours(r, c).some(([nr, nc]) => grid[nr][nc])) continue;
-      const dx = cellX(r, c) - shot.x, dy = cellY(r) - shot.y;
+      const dx = cellX(r, c) - x, dy = cellY(r) - y;
       const d = dx * dx + dy * dy;
       if (d < b.d){ b.d = d; b.r = r; b.c = c; }
     }
   }
+  return b;
+}
+function land(){
+  const b = landing(shot.x, shot.y);
   const sh = shot;
   shot = null;
   if (b.r < 0){ afterShot(0, 0); return; }
@@ -436,6 +328,7 @@ function crackAround(group){
 
 // 一杆打完的结算：连击、计分、压行、胜负
 function afterShot(popped, loose){
+  if (MODE === 'duel') return endTurn(popped, loose);
   if (popped > 0){
     combo++;
     const mul = Math.min(5, combo);
@@ -447,7 +340,7 @@ function afterShot(popped, loose){
   } else {
     combo = 0;
   }
-  if (MODE === 'arcade') arcadeTune();
+  arcadeTune();
   if (lv.push && fired % lv.push === 0) pushDown();
   checkEnd();
   traceAim(); syncHud();
@@ -472,7 +365,7 @@ function sameGroup(r0, c0){
 }
 
 // 从顶行灌一遍，灌不到的就是悬空的，整串掉下来
-function dropFloating(){
+function dropFloating(countOnly = false){
   const safe = new Set(), q = [];
   for (let c = 0; c < colsIn(0); c++) if (grid[0][c]){ safe.add('0,' + c); q.push([0, c]); }
   while (q.length){
@@ -486,8 +379,8 @@ function dropFloating(){
   let n = 0;
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < colsIn(r); c++)
-      if (grid[r][c] && !safe.has(r + ',' + c)){ killCell(r, c, true); n++; }
-  if (n) staticDirty = true;
+      if (grid[r][c] && !safe.has(r + ',' + c)){ if (!countOnly) killCell(r, c, true); n++; }
+  if (n && !countOnly) staticDirty = true;
   return n;
 }
 
@@ -529,11 +422,6 @@ function checkEnd(){
     if (deep){ finish(false, '压到底线了'); return; }
     return;
   }
-  if (lv.goal === 'rescue'){
-    if (rescued >= needRescue){ finish(true); return; }
-  } else if (!anyPop){ finish(true); return; }
-  if (deep){ finish(false, '压到底线了'); return; }
-  if (shotsLeft <= 0 && !shot){ finish(false, '泡泡用完了'); return; }
 }
 
 // 全清了给一笔奖励再续上，别让人因为打得太好反而没得打
@@ -546,50 +434,93 @@ function refillArcade(){
   syncHud();
 }
 
-function starsFor(){
-  const keep = shotsLeft / lv.shots;
-  return keep >= .45 ? 3 : keep >= .2 ? 2 : 1;
-}
-
 function finish(win, why){
-  over = true; won = win;
-  if (MODE === 'arcade'){
-    if (score > best){ best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch { /* 忽略 */ } }
-    $('overlay').dataset.mode = 'arc';
-    $('arcScore').textContent = score.toLocaleString();
-    $('arcBest').textContent = best.toLocaleString();
-    $('arcShots').textContent = fired;
-    $('arcWave').textContent = wave;
-    $('overlay').classList.add('show');
-    sfx('over'); syncHud(); needsDraw = true;
-    return;
+  over = true; won = win; aiming = false;
+  const duel = MODE === 'duel';
+  if (!duel && score > best){
+    best = score;
+    try { localStorage.setItem(BEST_KEY, String(best)); } catch {}
   }
-  let st = 0;
-  if (win){
-    st = starsFor();
-    if (st > starsOf(lvIdx)) prog.stars[lvIdx] = st;
-    if (lvIdx + 1 >= prog.unlocked) prog.unlocked = Math.min(LEVELS.length, lvIdx + 2);
-    writeProg();
-  }
-  $('overlay').dataset.mode = win ? 'win' : 'lose';
-  $('endLv').textContent = `第 ${lvIdx + 1} 关 · ${lv.name}`;
+  $('verdict').textContent = !duel ? '本局结束' : win ? '你赢了！' : score === botScore ? '平局' : '机器人获胜';
+  $('reason').textContent = why;
   $('endScore').textContent = score.toLocaleString();
-  $('endWhy').textContent = why || '';
-  renderStars($('endStars'), st);
-  $('nextBtn').hidden = !win || lvIdx + 1 >= LEVELS.length;
+  $('otherScore').textContent = (duel ? botScore : best).toLocaleString();
+  $('otherLabel').textContent = duel ? bots[difficulty].name + '机器人' : '个人最高';
+  $('lobby').hidden = true; $('result').hidden = false;
   $('overlay').classList.add('show');
   sfx(win ? 'win' : 'over');
   syncHud(); needsDraw = true;
 }
 
-function renderStars(el, n){
-  el.innerHTML = '';
-  for (let i = 0; i < 3; i++){
-    const s = document.createElement('span');
-    s.className = 'star' + (i < n ? ' on' : '');
-    s.textContent = '★';
-    el.appendChild(s);
+function fillDuel(){
+  for (let r = 0; r < ROWS; r++)
+    grid[r] = Array.from({length:colsIn(r)}, () => r < 5 ? {t:'n',c:Math.floor(Math.random()*4)} : null);
+  staticDirty = true;
+}
+
+function endTurn(popped, loose){
+  const gain = popped * 10 + loose * 25;
+  if (botTurn) botScore += gain;
+  else score += gain;
+  if (gain) toast((botTurn ? '机器人' : '你') + ' +' + gain);
+  if (fired >= ROUNDS * 2){
+    finish(score > botScore, '双方各发射 ' + ROUNDS + ' 颗 · ' + bots[difficulty].name + '对战');
+    return;
   }
+  // 盘面过浅时补球，保持双方都有目标。触线时重铺，双方仍有相同出手机会。
+  if (topRow() >= DEAD_ROW || !grid.some(row => row.some(Boolean))) fillDuel();
+  else if (topRow() < 2) { pushOneRow(); pushOneRow(); dropFloating(); staticDirty = true; }
+  // 上一手可能清掉了某种颜色，避免双方拿到无法配对的球。
+  const available = new Set(grid.flat().filter(Boolean).map(b => b.c));
+  for (const hand of [cur,next]) if (!available.has(hand.c)) hand.c = pickColor();
+  botTurn = !botTurn;
+  aim = humanAim;
+  if (botTurn){
+    planBot();
+    botWait = 850;
+  }
+  traceAim(); syncHud(); needsDraw = true;
+}
+
+// 以真实瞄准轨迹的终点试放，不修改手牌、分数或特效。
+function evaluateCell(r,c,color,expert){
+  if (r < 0) return -Infinity;
+  grid[r][c] = {t:'n',c:color};
+  const group = sameGroup(r,c);
+  let value = group.length === 2 ? 5 : 0;
+  if (group.length >= 3){
+    value = group.length * 10;
+    if (expert){
+      const saved = group.map(([y,x]) => grid[y][x]);
+      for (const [y,x] of group) grid[y][x] = null;
+      value += dropFloating(true) * 25;
+      group.forEach(([y,x],i) => { grid[y][x] = saved[i]; });
+    }
+  }
+  grid[r][c] = null;
+  return value - r * .12;
+}
+
+function planBot(){
+  const bot = bots[difficulty];
+  let bestValue = -Infinity, chosen = -Math.PI/2, exchange = false;
+  const hands = difficulty && cur.c !== next.c ? [cur,next] : [cur];
+  const cache = new Map();
+  for (let i=0; i<bot.samples; i++){
+    aim = -Math.PI/2 + bot.spread * (2*i/(bot.samples-1)-1);
+    traceAim();
+    if (!difficulty && aimPath.length > 2) continue;
+    const end = aimPath[aimPath.length-1];
+    const {r,c} = landing(end.x,end.y);
+    for (const hand of hands){
+      const key = [r,c,hand.c].join(',');
+      if (!cache.has(key)) cache.set(key,evaluateCell(r,c,hand.c,difficulty === 2));
+      const value = cache.get(key) + Math.random() * [45,6,.15][difficulty] - aimPath.length * .08;
+      if (value > bestValue){ bestValue = value; chosen = aim; exchange = hand === next; }
+    }
+  }
+  if (exchange) [cur,next] = [next,cur];
+  aim = chosen + bot.error * (Math.random()*2-1);
 }
 
 // ── 飘字 / 消除动画 ──
@@ -639,12 +570,12 @@ function traceAim(){
   const pts = [{ x: W / 2, y: muzzleY() }];
   let x = W / 2, y = muzzleY();
   let vx = Math.cos(a), vy = Math.sin(a);
-  const stepLen = R * .55, hitR2 = (R * 1.86) ** 2;
+  const stepLen = R * .25, hitR2 = (R * 1.86) ** 2;
   let bounces = 0;
-  for (let i = 0; i < 260; i++){
+  for (let i = 0; i < 640; i++){
     x += vx * stepLen; y += vy * stepLen;
-    if (x < R){ x = R; vx = -vx; pts.push({ x, y }); if (++bounces > 2) break; }
-    else if (x > W - R){ x = W - R; vx = -vx; pts.push({ x, y }); if (++bounces > 2) break; }
+    if (x < R){ x = R; vx = -vx; pts.push({ x, y }); if (++bounces > 10) break; }
+    else if (x > W - R){ x = W - R; vx = -vx; pts.push({ x, y }); if (++bounces > 10) break; }
     if (y <= R){ pts.push({ x, y }); break; }
     let hit = false;
     for (let r = 0; r < ROWS && !hit; r++)
@@ -668,7 +599,9 @@ function layout(){
   let r = availW / (COLS * 2);
   const needH = (rr) => rr + (DEAD_ROW + 0.6) * rr * SQ3 + rr * 4.0;
   if (needH(r) > availH) r *= availH / needH(r);
-  R = Math.floor(r);
+  const oldR = R;
+  R = Math.max(1,Math.floor(r));
+  if (shot){ shot.x *= R/oldR; shot.y *= R/oldR; }
   W = R * COLS * 2;
   H = Math.round(needH(R));
   canvas.style.width = W + 'px';
@@ -996,20 +929,21 @@ function syncHud(){
     $('shots').textContent = left;
     shotsCell.classList.toggle('warn', left <= 2);
   } else {
-    lvCell.querySelector('span').textContent = '关卡';
-    $('lvName').textContent = `${lvIdx + 1} · ${lv ? lv.name : ''}`;
-    shotsCell.querySelector('span').textContent = '剩余';
-    $('shots').textContent = shotsLeft;
-    shotsCell.classList.toggle('warn', shotsLeft <= 5);
-    if (lv && lv.goal === 'rescue'){
-      goalCell.querySelector('span').textContent = '救出';
-      $('goal').textContent = `${rescued}/${needRescue}`;
-    } else {
-      goalCell.querySelector('span').textContent = '目标';
-      $('goal').textContent = '清空';
-    }
+    lvCell.querySelector('span').textContent = bots[difficulty].name + '机器人';
+    $('lvName').textContent = botScore;
+    goalCell.querySelector('span').textContent = '回合';
+    $('goal').textContent = Math.min(ROUNDS,Math.floor((fired - (shot ? 1 : 0))/2)+1) + '/' + ROUNDS;
+    shotsCell.querySelector('span').textContent = '出手';
+    $('shots').textContent = botTurn ? '对手' : '你';
+    shotsCell.classList.remove('warn');
   }
-  renderPowers();
+  const duel = MODE === 'duel';
+  $('score').previousElementSibling.textContent = duel ? '你' : '得分';
+  $('fireBtn').textContent = duel && botTurn ? '对手出手中' : '发射';
+  $('fireBtn').disabled = $('swapBtn').disabled = !!shot || botTurn || menu || over;
+  $('hint').textContent = duel ? '轮流发射 · 消除每颗 10 分 · 掉落每颗 25 分' : '拖动瞄准，松手发射 · 一次消除 5 颗可获得道具';
+  if (duel) $('powerBar').replaceChildren();
+  else renderPowers();
   drawNextMini();
 }
 
@@ -1049,27 +983,12 @@ function drawNextMini(){
   handBall(c, w / 2, h / 2, next, Math.min(w, h) * .42);
 }
 
-function openLevels(){
-  const box = $('lvGrid');
-  box.innerHTML = '';
-  LEVELS.forEach((L, i) => {
-    const locked = i + 1 > prog.unlocked;
-    const b = document.createElement('button');
-    b.className = 'lv' + (locked ? ' locked' : '') + (i === lvIdx ? ' cur' : '');
-    b.disabled = locked;
-    b.innerHTML = `<b>${i + 1}</b><i>${L.name}</i><u>${'★'.repeat(starsOf(i))}${'☆'.repeat(3 - starsOf(i))}</u>`;
-    if (!locked) b.addEventListener('click', () => { $('lvSheet').hidden = true; loadLevel(i); });
-    box.appendChild(b);
-  });
-  $('lvStars').textContent = `${totalStars()} / ${LEVELS.length * 3}`;
-  $('lvSheet').hidden = false;
-}
-
-// ── 主循环 ──
 function tick(now){
   rafId = requestAnimationFrame(tick);
   const dt = Math.min(now - lastT, 60);
   lastT = now;
+  if (menu || document.hidden) return;
+  if (!over && botTurn && !shot && (botWait -= dt) <= 0) fire(true);
   if (over){ if (needsDraw){ draw(); needsDraw = false; } return; }
   if (shot) step(dt);
   if (pops.length || floats.length) stepPops(dt);
@@ -1078,7 +997,6 @@ function tick(now){
 
 // ── 输入：拖着瞄，松手发 ──
 function bindAim(){
-  const wrap = $('boardWrap');
   const point = (e) => {
     const t = e.touches ? e.touches[0] : e;
     const box = canvas.getBoundingClientRect();
@@ -1091,7 +1009,7 @@ function bindAim(){
     traceAim(); needsDraw = true;
   };
   const start = (e) => {
-    if (over || shot) return;
+    if (menu || botTurn || over || shot || !started) return;
     const p = point(e), n = nextSpot();
     if (Math.hypot(p.x - n.x, p.y - n.y) < n.r * 1.9){ swap(); return; }
     aiming = true; setAim(p);
@@ -1099,19 +1017,22 @@ function bindAim(){
   const move = (e) => { if (!aiming) return; setAim(point(e)); };
   const end = () => { if (!aiming) return; aiming = false; fire(); };
 
-  wrap.addEventListener('touchstart', start, { passive: true });
-  wrap.addEventListener('touchmove', move, { passive: true });
-  wrap.addEventListener('touchend', end, { passive: true });
-  wrap.addEventListener('mousedown', start);
-  window.addEventListener('mousemove', move);
-  window.addEventListener('mouseup', end);
+  canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    start(e);
+  });
+  canvas.addEventListener('pointermove', e => { if (e.isPrimary) move(e); });
+  canvas.addEventListener('pointerup', e => { if (e.isPrimary) end(); });
+  canvas.addEventListener('pointercancel', () => { aiming = false; });
 
   window.addEventListener('keydown', (e) => {
+    if (menu || over || botTurn || !started || shot) return;
     if (e.code === 'ArrowLeft'){ aim -= .06; needsDraw = true; }
     if (e.code === 'ArrowRight'){ aim += .06; needsDraw = true; }
     if (e.code === 'Space'){ e.preventDefault(); fire(); }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ArrowDown'){ e.preventDefault(); swap(); }
-    if (e.code === 'KeyR') MODE === 'arcade' ? loadArcade() : loadLevel(lvIdx);
+    if (e.code === 'KeyR') restart();
     if (e.code === 'Digit1') armPower(0);
     if (e.code === 'Digit2') armPower(1);
     if (e.code === 'Digit3') armPower(2);
@@ -1176,30 +1097,47 @@ function sfx(k){
 }
 
 // ── 启动 ──
+function selectBot(i){
+  selected = i;
+  document.querySelectorAll('[data-bot]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.bot === i)));
+  $('botInfo').textContent = bots[i].tip + '。同盘轮流，各 12 发，分高者胜。';
+}
+function lobby(){
+  menu = true; aiming = false;
+  $('resumeBtn').hidden = !started || over;
+  $('startBest').textContent = best.toLocaleString();
+  $('lobby').hidden = false; $('result').hidden = true;
+  $('overlay').classList.add('show');
+  $('overlay').scrollTop = 0;
+  selectBot(selected);
+}
+function restart(){
+  selected = difficulty;
+  begin(MODE === 'duel');
+}
 function init(){
-  prog = readProg();
   try {
     muted = localStorage.getItem('bubble.muted.v1') === '1';
     best = +localStorage.getItem(BEST_KEY) || 0;
   } catch { /* 忽略 */ }
-  lv = LEVELS[0];
+
   for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
   layout();
   bindAim();
   syncMute();
 
-  $('startBtn').addEventListener('click', () => { $('overlay').classList.remove('show'); loadArcade(); });
-  $('arcAgain').addEventListener('click', loadArcade);
-  $('arcPick').addEventListener('click', () => { $('overlay').classList.remove('show'); openLevels(); });
-  $('againBtn').addEventListener('click', () => loadLevel(lvIdx));
-  $('nextBtn').addEventListener('click', () => loadLevel(lvIdx + 1));
-  $('restartBtn').addEventListener('click', () => { if (!started) return; MODE === 'arcade' ? loadArcade() : loadLevel(lvIdx); });
-  $('lvBtn').addEventListener('click', openLevels);
-  $('lvClose').addEventListener('click', () => { $('lvSheet').hidden = true; });
-  $('lvSheet').addEventListener('click', (e) => { if (e.target.id === 'lvSheet') $('lvSheet').hidden = true; });
-  $('pickBtn').addEventListener('click', () => { $('overlay').classList.remove('show'); openLevels(); });
-  $('arcBtn').addEventListener('click', loadArcade);
-  $('fireBtn').addEventListener('click', fire);
+  $('startBtn').onclick = () => begin();
+  $('vsBtn').onclick = () => begin(true);
+  document.querySelectorAll('[data-bot]').forEach(b => b.onclick = () => selectBot(+b.dataset.bot));
+  $('modeBtn').onclick = $('pickBtn').onclick = lobby;
+  $('restartBtn').onclick = () => { if (started && !menu) restart(); };
+  $('againBtn').onclick = restart;
+  $('resumeBtn').onclick = () => {
+    menu = false; $('overlay').classList.remove('show');
+    layout(); syncHud(); lastT = performance.now();
+  };
+  $('fireBtn').onclick = () => fire();
+  $('swapBtn').onclick = swap;
   $('muteBtn').addEventListener('click', () => {
     muted = !muted;
     try { localStorage.setItem('bubble.muted.v1', muted ? '1' : '0'); } catch { /* 忽略 */ }
@@ -1212,12 +1150,8 @@ function init(){
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
 
   lv = { name:'竞技', colors:3, shots:Infinity, push:ARC_PUSH0, goal:'arcade', stone:0, ice:0 };
-  $('overlay').dataset.mode = 'start';
-  $('startBest').textContent = best.toLocaleString();
-  $('startLv').textContent = `${Math.min(prog.unlocked, LEVELS.length)} / ${LEVELS.length}`;
-  $('overlay').classList.add('show');
+  lobby();
   syncHud();
-  draw();
 }
 function syncMute(){
   $('muteBtn').classList.toggle('muted', muted);
@@ -1226,10 +1160,8 @@ function syncMute(){
 
 window.__bubble = {
   get grid(){ return grid; },
-  get state(){ return { MODE, best, wave, lvIdx, name: lv && lv.name, goal: lv && lv.goal, score, shotsLeft, fired,
-                        combo, rescued, needRescue, powers: powers.slice(), over, won, started,
-                        R, W, H, cur, next, shot: !!shot, unlocked: prog.unlocked, stars: { ...prog.stars } }; },
-  LEVELS, loadArcade, loadLevel, arcadeTune, fire, swap, armPower,
+  get state(){ return {MODE,best,wave,score,botScore,botTurn,difficulty,menu,fired,combo,over,won,started,R,W,H,cur,next,shot:!!shot}; },
+  fire, swap, armPower,
   get lv(){ return lv; }, set fired(v){ fired = v; }, grantPower, dropFloating, checkEnd,
   land: () => land(), pushDown,
   setAim: (a) => { aim = a; traceAim(); needsDraw = true; },

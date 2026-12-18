@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../assets/ui.css?v=03017f7e">
-<link rel="stylesheet" href="bubble.css?v=beb1ad39">
+<link rel="stylesheet" href="bubble.css?v=349b2bad">
 </head>
 <body>
 <div class="topline"></div>
@@ -31,8 +31,7 @@
     <a class="back" href="../">← 合集</a>
     <h1>泡泡龙<em>BUBBLE</em></h1>
     <div class="sp"></div>
-    <button class="tbtn tbtn-ic" id="arcBtn" aria-label="竞技模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.6a2.4 2.4 0 0 0 2.4 4"/><path d="M16 5.5h2.4a2.4 2.4 0 0 1-2.4 4"/><path d="M10.5 13h3l.6 3.2h-4.2z"/><path d="M8 19.5h8"/></svg><span>竞技</span></button>
-    <button class="tbtn tbtn-ic" id="lvBtn" aria-label="闯关模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 20V4"/><path d="M6.5 5h10l-2.2 3.4L16.5 12h-10z"/></svg><span>闯关</span></button>
+    <button class="tbtn" id="modeBtn">模式</button>
     <button class="tbtn tbtn-sq" id="muteBtn" aria-label="音效开关">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M11 5 6.5 9H3v6h3.5L11 19z"/>
@@ -58,73 +57,42 @@
 
     <div class="overlay" id="overlay" data-mode="start">
       <div class="card">
-        <div data-when="start">
+        <section id="lobby">
+          <div class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
           <h2>泡泡<span class="neon">龙</span></h2>
-          <p>
-            <b>拖着瞄准，松手就发</b>，瞄准线把撞墙反弹算进去了。<br>
-            三个同色连上就消，<b>被打断的一串会整片掉下来</b>，掉落的更值分。<br>
-            一杆消掉五颗以上掉<b>道具</b>：炸弹、彩虹、激光。<br>
-            竞技模式<b>没有终点</b> —— 打得越久，颜色越多、压行越勤，
-            后面还会掺进<b>石头</b>（打不消）和<b>冰冻泡</b>（旁边消一次才化）。
-          </p>
-          <div class="prog">最高分 <b id="startBest">0</b> · 闯关已解锁 <b id="startLv">1 / 20</b></div>
-          <button class="pbtn" id="startBtn">开始竞技</button>
-          <button class="pbtn ghost" id="pickBtn">闯关模式</button>
-        </div>
-        <div data-when="arc">
-          <h2>压<span class="warn">到底线了</span></h2>
-          <div class="final">
-            <div><span>得分</span><b id="arcScore">0</b></div>
-            <div><span>最高</span><b id="arcBest">0</b></div>
-            <div><span>发射</span><b id="arcShots">0</b></div>
-            <div><span>撑过</span><b id="arcWave">0</b></div>
+          <p>拖动瞄准，松手发射。三颗同色相连就消除，<br>打断连接，悬空的泡泡整串掉落。</p>
+          <button class="pbtn" id="startBtn">积分模式 · 开始</button>
+          <p class="record">个人最高　<b id="startBest">0</b></p>
+          <div class="divider">机器人对战</div>
+          <div id="bots" role="group" aria-label="机器人难度">
+            <button data-bot="0">新手</button><button data-bot="1">进阶</button><button data-bot="2">高手</button>
           </div>
-          <button class="pbtn" id="arcAgain">再来一局</button>
-          <button class="pbtn ghost" id="arcPick">闯关模式</button>
-        </div>
-        <div data-when="win">
-          <h2>过<span class="neon">关</span></h2>
-        </div>
-        <div data-when="lose">
-          <h2>没<span class="warn">过</span></h2>
-          <p id="endWhy"></p>
-        </div>
-        <div class="stars" id="endStars" data-when="win lose"></div>
-        <div class="final" data-when="win lose">
-          <div><span>关卡</span><b id="endLv">1</b></div>
-          <div><span>得分</span><b id="endScore">0</b></div>
-        </div>
-        <button class="pbtn" id="nextBtn" data-when="win">下一关</button>
-        <button class="pbtn ghost" id="againBtn" data-when="win lose">再来一次</button>
+          <p id="botInfo"></p>
+          <button class="pbtn duel" id="vsBtn">开始对战</button>
+          <button class="pbtn ghost" id="resumeBtn" hidden>继续当前游戏</button>
+        </section>
+        <section id="result" hidden>
+          <h2 id="verdict"></h2>
+          <p id="reason"></p>
+          <div class="final">
+            <div><span>你的得分</span><b id="endScore"></b></div>
+            <div><span id="otherLabel"></span><b id="otherScore"></b></div>
+          </div>
+          <button class="pbtn" id="againBtn">再来一局</button>
+          <button class="pbtn ghost" id="pickBtn">选择模式</button>
+        </section>
+      </div>
     </div>
   </div>
-
   <div class="pad">
     <div class="powerbar" id="powerBar"></div>
-    <button class="k hot" id="fireBtn" aria-label="发射">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 20V6"/><path d="M6.5 11.5 12 6l5.5 5.5"/>
-      </svg>
-      <em>发射</em>
-    </button>
+    <button class="k" id="swapBtn">换球</button>
+    <button class="k hot" id="fireBtn">发射</button>
   </div>
-  <div class="hint">拖着瞄准 · 松手发射 · 点旁边那颗换手 · 道具点一下装上 · 键盘 ←→ 空格 Shift 1/2/3</div>
-
-
-  <div class="lvsheet" id="lvSheet" hidden>
-    <div class="lvbox">
-      <div class="lvtop">
-        <h3>选关</h3>
-        <span class="lvstars">★ <b id="lvStars">0 / 60</b></span>
-        <button class="row-btn" id="lvClose">关闭</button>
-      </div>
-      <div class="lvgrid" id="lvGrid"></div>
-    </div>
-  </div>
-
+  <div class="hint" id="hint"></div>
 </div>
 
-<script src="bubble.js?v=2c3dc084"></script>
+<script src="bubble.js?v=e671114d"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {
