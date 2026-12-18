@@ -1,6 +1,6 @@
 /* Service Worker —— 让这些游戏在没网的时候也能玩（高铁、地铁、飞机）。
    这个文件由 bump.py 生成，别手改：资源清单和版本号都是算出来的。 */
-const CACHE = 'mini-games-c856e324ed';
+const CACHE = 'mini-games-46c89fa457';
 const ASSETS = [
   "./",
   "./index.html",
@@ -24,8 +24,8 @@ const ASSETS = [
   "./bubble/",
   "./bubble/index.html",
   "./bubble/manifest.json",
-  "./bubble/bubble.css?v=349b2bad",
-  "./bubble/bubble.js?v=e671114d",
+  "./bubble/bubble.css?v=d6673c1b",
+  "./bubble/bubble.js?v=4b499d4d",
   "./pool/",
   "./pool/index.html",
   "./pool/manifest.json",

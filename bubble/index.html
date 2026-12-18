@@ -17,10 +17,10 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../assets/ui.css?v=03017f7e">
-<link rel="stylesheet" href="bubble.css?v=349b2bad">
+<link rel="stylesheet" href="bubble.css?v=d6673c1b">
 </head>
 <body>
 <div class="topline"></div>
@@ -58,7 +58,7 @@
     <div class="overlay" id="overlay" data-mode="start">
       <div class="card">
         <section id="lobby">
-          <div class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+          <canvas class="orb" id="mascot" width="360" height="200" aria-hidden="true"></canvas>
           <h2>泡泡<span class="neon">龙</span></h2>
           <p>拖动瞄准，松手发射。三颗同色相连就消除，<br>打断连接，悬空的泡泡整串掉落。</p>
           <button class="pbtn" id="startBtn">积分模式 · 开始</button>
@@ -92,7 +92,7 @@
   <div class="hint" id="hint"></div>
 </div>
 
-<script src="bubble.js?v=e671114d"></script>
+<script src="bubble.js?v=4b499d4d"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {

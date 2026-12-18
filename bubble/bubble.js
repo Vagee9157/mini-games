@@ -8,7 +8,7 @@ const DEAD_ROW = 11;       // 压到这行就输
 const SPEED = 1050;        // 泡泡飞行速度 px/秒
 const SQ3 = Math.sqrt(3);
 
-const COLORS = ['#22d3ee', '#fbbf24', '#a855f7', '#f43f5e', '#4ade80'];
+const COLORS = ['#00cfff', '#ffcb09', '#b060ff', '#ff3857', '#44e537'];
 
 const BEST_KEY = 'bubble.best.v2';
 
@@ -615,19 +615,52 @@ function layout(){
   traceAim();
 }
 
-function ball(c, x, y, color, scale = 1, alpha = 1){
-  const rr = R * scale;
-  c.save();
-  c.globalAlpha = alpha;
-  const g = c.createRadialGradient(x - rr * .33, y - rr * .38, rr * .12, x, y, rr);
-  g.addColorStop(0, mix(color, '#ffffff', .55));
-  g.addColorStop(.55, color);
-  g.addColorStop(1, mix(color, '#05080f', .42));
-  c.fillStyle = g;
-  c.beginPath(); c.arc(x, y, rr * .94, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = mix(color, '#05080f', .3);
-  c.lineWidth = Math.max(1, rr * .07);
-  c.stroke();
+// 同一套玻璃球用于棋盘、手牌和预览。预绘高分辨率球面，飞行时只缩放贴图。
+const marbleArt = new Map();
+function marble(color){
+  if (marbleArt.has(color)) return marbleArt.get(color);
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 160;
+  const c = tile.getContext('2d');
+  c.translate(80,80);
+  const ink = mix(color,'#06082e',.68), light = mix(color,'#ffffff',.52);
+  const disc = (r,paint) => {
+    c.fillStyle = paint;
+    c.beginPath(); c.arc(0,0,r,0,Math.PI*2); c.fill();
+  };
+  disc(79,'#071024');
+  const rim = c.createLinearGradient(0,-76,0,76);
+  rim.addColorStop(0,light); rim.addColorStop(.5,ink); rim.addColorStop(1,color);
+  disc(76,rim);
+  const body = c.createRadialGradient(-14,-23,4,0,0,74);
+  body.addColorStop(0,mix(color,'#fff',.23));
+  body.addColorStop(.46,color);
+  body.addColorStop(.84,mix(color,'#200448',.52));
+  body.addColorStop(1,ink);
+  disc(72,body);
+  // 透过球底的折射光和上缘反光分开画。
+  c.save(); c.clip();
+  const bounce = c.createRadialGradient(10,66,0,10,66,64);
+  bounce.addColorStop(0,light); bounce.addColorStop(.32,color); bounce.addColorStop(1,'transparent');
+  c.scale(1,.93); disc(80,bounce);
+  c.restore();
+  const gloss = c.createLinearGradient(0,-68,0,-3);
+  gloss.addColorStop(0,'#ffffffdc'); gloss.addColorStop(.65,'#ffffff38'); gloss.addColorStop(1,'#ffffff00');
+  c.fillStyle = gloss;
+  c.beginPath(); c.ellipse(-6,-29,57,37,-.19,0,Math.PI*2); c.fill();
+  c.fillStyle = '#fff';
+  c.beginPath(); c.ellipse(-32,-43,18,9,-.62,0,Math.PI*2); c.fill();
+  c.beginPath(); c.arc(-49,-23,5,0,Math.PI*2); c.fill();
+  c.strokeStyle = '#ffffff9c'; c.lineWidth = 4; c.lineCap = 'round';
+  c.beginPath(); c.arc(0,0,63,.63,1.19); c.stroke();
+  marbleArt.set(color,tile);
+  return tile;
+}
+function ball(c,x,y,color,scale=1,alpha=1){
+  const radius = R*scale;
+  c.save(); c.globalAlpha *= alpha;
+  c.imageSmoothingQuality = "high";
+  c.drawImage(marble(color),x-radius,y-radius,radius*2,radius*2);
   c.restore();
 }
 
@@ -699,77 +732,66 @@ function drawCell(c, r, col, b, scale = 1, alpha = 1){
   else ball(c, x, y, COLORS[b.c], scale, alpha);
 }
 
-// 泡泡龙的发射器本来就是只小恐龙（Bub），把它画出来：
-// 身子跟着瞄准方向轻轻侧一下，眼珠子也跟着看过去。
-function drawDino(c, cx, cy, a){
-  const s = R * .90;
-  const lean = (a + Math.PI / 2) * .30;          // 正上方是 0，越偏侧得越多
-  const look = clamp((a + Math.PI / 2) * .5, -.9, .9);
-
+// 原创三角龙幼崽。头盾包住脸颊，两侧短角托住发射球。
+function drawDino(c,cx,cy,a,r=R){
+  const look = Math.cos(a);
   c.save();
-  c.translate(cx, cy + R * 2.36);   // 头顶刚好托住嘴上那颗泡泡
-  c.rotate(lean * .5);
-
-  const green = '#4ade80', deep = '#1c8b4e';
-
-  // 尾巴
-  c.fillStyle = deep;
-  c.beginPath();
-  c.moveTo(-s * .2, s * .35);
-  c.quadraticCurveTo(-s * 1.5, s * .5, -s * 1.25, -s * .25);
-  c.quadraticCurveTo(-s * .95, s * .1, -s * .2, s * .05);
-  c.closePath(); c.fill();
-
-  // 两只脚
-  c.fillStyle = deep;
-  for (const dx of [-s * .52, s * .52]){
-    c.beginPath(); c.ellipse(dx, s * .92, s * .34, s * .2, 0, 0, Math.PI * 2); c.fill();
+  c.translate(cx,cy+r*.81);
+  c.scale(r*.026,r*.026);
+  c.lineJoin = c.lineCap = 'round';
+  const outline = '#08243d';
+  function paint(path,fill,line=outline,width=4){
+    if (fill){ c.fillStyle=fill; c.fill(path); }
+    if (line){ c.strokeStyle=line; c.lineWidth=width; c.stroke(path); }
   }
-
-  // 身子
-  const g = c.createRadialGradient(-s * .3, -s * .35, s * .1, 0, 0, s * 1.25);
-  g.addColorStop(0, '#86efac');
-  g.addColorStop(.6, green);
-  g.addColorStop(1, deep);
-  c.fillStyle = g;
-  c.beginPath(); c.ellipse(0, 0, s * 1.02, s * .95, 0, 0, Math.PI * 2); c.fill();
-
-  // 肚皮
-  c.fillStyle = 'rgba(255,255,230,.85)';
-  c.beginPath(); c.ellipse(0, s * .24, s * .55, s * .48, 0, 0, Math.PI * 2); c.fill();
-
-  // 背上三根小刺
-  c.fillStyle = '#facc15';
-  for (const [bx, by, sz] of [[-s * .82, -s * .46, .26], [-s * .95, -s * .02, .22], [-s * .86, s * .38, .18]]){
-    c.beginPath();
-    c.moveTo(bx, by - s * sz);
-    c.lineTo(bx - s * sz * 1.1, by);
-    c.lineTo(bx, by + s * sz);
-    c.closePath(); c.fill();
+  function shape(d,...style){ paint(new Path2D(d),...style); }
+  function oval(x,y,w,h,...style){
+    const p=new Path2D();
+    p.ellipse(x,y,w,h,0,0,Math.PI*2); paint(p,...style);
   }
-
-  // 头
-  c.fillStyle = g;
-  c.beginPath(); c.arc(s * .12, -s * .92, s * .74, 0, Math.PI * 2); c.fill();
-
-  // 眼睛：白眼球 + 跟着瞄准方向挪的黑眼珠
-  for (const ex of [-s * .16, s * .42]){
-    c.fillStyle = '#fff';
-    c.beginPath(); c.ellipse(ex, -s * 1.1, s * .22, s * .26, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#0b1120';
-    c.beginPath(); c.arc(ex + look * s * .11, -s * 1.08, s * .12, 0, Math.PI * 2); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.9)';
-    c.beginPath(); c.arc(ex + look * s * .11 - s * .04, -s * 1.13, s * .045, 0, Math.PI * 2); c.fill();
+  const jade=c.createLinearGradient(0,8,0,91);
+  jade.addColorStop(0,'#adff80'); jade.addColorStop(.5,'#30e79a'); jade.addColorStop(1,'#00978c');
+  const cream='#fff1b3';
+  oval(-4,95,57,6,'#030a18',null);
+  shape('M-18 91 Q-66 98 -78 60 Q-64 72 -49 63 L-20 64Z','#10ba95');
+  shape('M-65 67 L-59 54 L-48 65 L-44 49 L-30 68Z','#ff9646');
+  oval(0,72,36,26,jade);
+  oval(0,79,22,17,cream,null);
+  for (const side of [-1,1]){
+    c.save(); c.scale(side,1);
+    oval(29,89,16,11,'#14ba92');
+    oval(35,91,5,4,cream,null);
+    oval(25,91,4,4,cream,null);
+    c.restore();
   }
-
-  // 嘴：一个小小的 O，泡泡就是从这儿吐出去的
-  c.fillStyle = '#7f1d3a';
-  c.beginPath(); c.ellipse(s * .12, -s * .48, s * .2, s * .16, 0, 0, Math.PI * 2); c.fill();
-
-  // 腮红
-  c.fillStyle = 'rgba(244,114,182,.5)';
-  c.beginPath(); c.ellipse(-s * .48, -s * .66, s * .16, s * .1, 0, 0, Math.PI * 2); c.fill();
-
+  c.save();
+  c.translate(look*5,0); c.rotate(look*.065);
+  shape('M0 19 Q-29 -6 -43 9 Q-55 11 -52 25 Q-71 38 -52 52 Q-52 73 -22 65 H22 Q52 73 52 52 Q71 38 52 25 Q55 11 43 9 Q29 -6 0 19Z','#087d89');
+  for (const side of [-1,1]){
+    c.save(); c.scale(side,1);
+    shape('M27 22 Q34 5 43 0 Q48 16 41 30Z','#ffbf43',outline,3);
+    shape('M39 33 Q51 26 54 35 Q52 42 41 43Z','#4ffac3',null);
+    c.restore();
+  }
+  shape('M-43 47 C-46 20 -20 10 0 14 C20 10 46 20 43 47 Q48 72 0 74 Q-48 72 -43 47Z',jade);
+  for (const side of [-1,1]){
+    const x=side*21;
+    oval(x,38,13,16,'#fff',outline,2.6);
+    oval(x+look*4,36,8.8,12,'#112341',null);
+    oval(x+look*4-3,31,3.8,4,'#fff',null);
+    oval(x+look*4+3,41,1.8,2,'#7ceaff',null);
+    oval(side*34,54,6,3.5,'#ff947a',null);
+  }
+  oval(0,60,28,15,cream,outline,2.5);
+  for (const side of [-1,1]) oval(side*8,53,2,2.6,'#8d5a35',null);
+  shape('M-14 60 Q0 65 14 60 Q1 82 -14 60Z','#9b284b',outline,2.4);
+  shape('M-6 67 Q0 63 6 67 Q0 72 -6 67Z','#ff8390',null);
+  c.restore();
+  for (const side of [-1,1]){
+    c.save(); c.scale(side,1);
+    oval(31,73,11,9,'#48e9a5',outline,3);
+    c.restore();
+  }
   c.restore();
 }
 
@@ -1123,6 +1145,12 @@ function init(){
 
   for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
   layout();
+  const logo = $('mascot').getContext('2d');
+  logo.scale(2,2);
+  logo.imageSmoothingQuality = "high";
+  drawDino(logo,90,23,-Math.PI/2,22);
+  for (const [i,x,y,size] of [[0,34,26,13],[2,149,37,15],[3,135,14,8],[1,90,23,22]])
+    logo.drawImage(marble(COLORS[i]),x-size,y-size,size*2,size*2);
   bindAim();
   syncMute();
 
