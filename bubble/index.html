@@ -20,7 +20,7 @@
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../assets/ui.css?v=03017f7e">
-<link rel="stylesheet" href="bubble.css?v=d6673c1b">
+<link rel="stylesheet" href="bubble.css?v=de1129e5">
 </head>
 <body>
 <div class="topline"></div>
@@ -43,16 +43,19 @@
     <button class="tbtn tbtn-ic" id="restartBtn" aria-label="重开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.3"/><path d="M19.4 4.4v4.5h-4.5"/></svg><span>重开</span></button>
   </header>
 
+  <div class="arena">
   <div class="hud">
     <div class="cell hi" id="lvCell"><span>最高</span><b id="lvName">0</b></div>
     <div class="cell" id="goalCell"><span>目标</span><b id="goal">清空</b></div>
     <div class="cell" id="shotsCell"><span>剩余</span><b id="shots">0</b></div>
-    <div class="cell"><span>得分</span><b id="score">0</b></div>
+    <div class="cell" id="player"><span>得分</span><b id="score">0</b></div>
     <div class="cell next"><span>下一颗</span><canvas id="nextCv"></canvas></div>
   </div>
 
   <div class="boardwrap" id="boardWrap">
     <canvas id="board"></canvas>
+    <div id="countdown" aria-label="出手倒计时"><b id="clock">15</b></div>
+    <button id="arenaMenu" aria-label="游戏菜单"><i></i></button>
     <div class="toast" id="toast"></div>
 
     <div class="overlay" id="overlay" data-mode="start">
@@ -60,7 +63,7 @@
         <section id="lobby">
           <canvas class="orb" id="mascot" width="360" height="200" aria-hidden="true"></canvas>
           <h2>泡泡<span class="neon">龙</span></h2>
-          <p>拖动瞄准，松手发射。三颗同色相连就消除，<br>打断连接，悬空的泡泡整串掉落。</p>
+          <p>每次 15 秒，超时自动发射。拖动瞄准，松手发射。三颗同色相连就消除，<br>打断连接，悬空的泡泡整串掉落。</p>
           <button class="pbtn" id="startBtn">积分模式 · 开始</button>
           <p class="record">个人最高　<b id="startBest">0</b></p>
           <div class="divider">机器人对战</div>
@@ -84,6 +87,7 @@
       </div>
     </div>
   </div>
+  </div>
   <div class="pad">
     <div class="powerbar" id="powerBar"></div>
     <button class="k" id="swapBtn">换球</button>
@@ -92,7 +96,7 @@
   <div class="hint" id="hint"></div>
 </div>
 
-<script src="bubble.js?v=4b499d4d"></script>
+<script src="bubble.js?v=96cd40c5"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {

@@ -142,3 +142,36 @@
 .hud .cell span{letter-spacing:.03em;font-size:10px}
 @media(max-width:370px){.hud .cell{padding-inline:2px}.hud .cell b{font-size:14px}.hud .cell span{font-size:9px}}
 @media(orientation:landscape) and (max-height:600px){.pad .k{width:100%}.powerbar{flex-wrap:wrap}}
+
+/* 参考盘面 1032 × 1290，上方 240 留给计分栏。 */
+.game{justify-content:center}
+.arena{width:min(85.57vw,calc((100dvh - 190px - env(safe-area-inset-bottom) - env(safe-area-inset-top)) * .8),560px);align-self:center;container-type:inline-size;flex:none}
+.arena .boardwrap{width:100%;aspect-ratio:1032/1050}
+#board{border-radius:0;box-shadow:0 -3px 12px #0c02196e}
+.arena .hud{display:flex;align-items:end;gap:1.4cqw;padding:0 1cqw;height:23.25cqw;background:linear-gradient(125deg,#442080,#543296 62%,#42207e)}
+.arena .hud .cell{border:none;box-sizing:border-box;border-radius:2cqw 2cqw 0 0;width:18.5cqw;min-width:0;background:#d3b8ff26;height:13cqw;padding:1cqw 0;display:flex;flex-direction:column;justify-content:center;align-items:center}
+.arena .hud .cell span{color:#f4eaff;font:600 clamp(9px,3cqw,14px) system-ui;letter-spacing:0}
+.arena .hud .cell b{color:#fff5c9;font:800 clamp(11px,4cqw,21px) system-ui;text-shadow:0 1px 3px #241045;line-height:1.1}
+.arena .hud :is(#player,#lvCell){position:relative;order:-1;background:linear-gradient(#ffffff43,#9f6aff70);height:17cqw;padding-top:4cqw}
+.arena .hud #player{order:-2}
+.arena .hud :is(#player,#lvCell):before{position:absolute;top:-4.7cqw;content:"";width:8.4cqw;aspect-ratio:1;border-radius:50%;border:.5cqw solid #fff4cc;background:#563b92 center/contain no-repeat;box-shadow:0 1px 4px #210e4e66}
+.arena #player:before{background-image:var(--portrait)!important}
+.arena .hud #lvCell:before{content:"★";color:#ffe279;font:6cqw/8cqw system-ui;text-align:center}
+.arena.duel .hud #lvCell:before{content:"";background-image:var(--portrait);filter:hue-rotate(125deg)}
+.arena .hud .cell.next canvas{width:5.8cqw;height:5.8cqw}
+.arena .hud .cell.warn{background:#c0226180}
+#arenaMenu,#countdown{position:absolute;display:grid;place-items:center;z-index:2;border-radius:50%}
+#countdown{pointer-events:none;left:2.2%;bottom:4%;width:12%;aspect-ratio:1;background:conic-gradient(#ff619f,#ffbe4c var(--sweep,360deg),transparent 0)}
+#clock{width:78%;aspect-ratio:1;display:grid;place-items:center;border-radius:50%;background:radial-gradient(ellipse at 38% 32%,#fff 0%,#535060 27%,#77747a 50%,#f2f1ed 73%);border:2px solid #42276e;color:#fff;font:bold 4cqw system-ui;text-shadow:0 0 4px black,0 1px 3px black}
+#arenaMenu{cursor:pointer;right:3.8%;bottom:5.6%;width:9%;aspect-ratio:1;padding:0;background:linear-gradient(#a370ff,#5417cd);border:1px solid #ceb6ff;box-shadow:0 2px 0 #280769}
+#arenaMenu:after{content:"";position:absolute;inset:-7px}
+#arenaMenu i{width:46%;height:.7cqw;background:white;border-radius:3px;box-shadow:0 1.5cqw #fff,0 -1.5cqw #fff}
+.game:has(.overlay.show) .arena{width:100%;flex:1;min-height:0}
+.game:has(.overlay.show) .boardwrap{height:100%;aspect-ratio:auto}
+.game:has(.overlay.show) :is(#board,#countdown,#arenaMenu){visibility:hidden}
+.pad,.hint,.bar{width:100%;max-width:560px;align-self:center}
+@media(orientation:landscape) and (max-height:600px){
+ .arena{width:calc((100dvh - 72px)*.8)}
+ .arena .boardwrap{padding:0}
+ .game .pad{width:104px}
+}

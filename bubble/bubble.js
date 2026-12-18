@@ -2,13 +2,24 @@
 (() => {
 'use strict';
 
-const COLS = 8;            // 偶数行的列数，奇数行少一列（往右错半格）
+const COLS = 12;            // 偶数行的列数，奇数行少一列（往右错半格）
 const ROWS = 13;           // 逻辑总行数
-const DEAD_ROW = 11;       // 压到这行就输
+const DEAD_ROW = 10;       // 压到这行就输
 const SPEED = 1050;        // 泡泡飞行速度 px/秒
 const SQ3 = Math.sqrt(3);
 
-const COLORS = ['#00cfff', '#ffcb09', '#b060ff', '#ff3857', '#44e537'];
+// 球心、肩部、透光边缘、外轮廓
+const glass = [
+  ['#226471','#43bfd8','#80ffff','#4599ae'],
+  ['#eb6720','#ffa43f','#ffff75','#db9b32'],
+  ['#8a180e','#d13420','#ff9077','#9e2415'],
+  ['#770d62','#bc15af','#ff6bff','#9c179b'],
+  ['#236610','#54be2a','#9dff75','#41922b'],
+  ['#100694','#2727eb','#89caff','#2331eb']
+];
+const COLORS = glass.map(row => row[1]);
+const TURN_MS = 15000;
+let timeLeft = TURN_MS, lastClock = -1, keyboardAim = false;
 
 const BEST_KEY = 'bubble.best.v2';
 
@@ -48,7 +59,7 @@ const ctx = canvas.getContext('2d');
 const bg = document.createElement('canvas');
 const bgCtx = bg.getContext('2d');
 
-function muzzleY(){ return H - R * 3.55; }
+function muzzleY(){ return H * 955 / 1050; }
 
 // ── 网格坐标（沿用原来那套，已经验过是精确贴合的）──
 const colsIn = (r) => r % 2 ? COLS - 1 : COLS;
@@ -89,7 +100,7 @@ const ARC_PUSH0 = 8;        // 开局每 8 发压一行
 const ARC_PUSH_MIN = 3;     // 间隔压到 3 发就不再缩
 function arcadeTune(){
   const f = fired;
-  lv.colors = f < 25 ? 3 : f < 70 ? 4 : 5;
+  lv.colors = f < 25 ? 4 : f < 70 ? 5 : 6;
   lv.push = Math.max(ARC_PUSH_MIN, ARC_PUSH0 - Math.floor(f / 26));
   // 障碍从第 35 发开始掺进新压下来的行里，越往后越多
   lv.stone = f < 35 ? 0 : Math.min(.26, (f - 35) * .0022);
@@ -114,7 +125,7 @@ function begin(duel = false){
   difficulty = selected;
   botScore = 0; botTurn = false; botWait = 0;
   aiming = false; aim = humanAim = -Math.PI / 2;
-  menu = false;
+  menu = false; timeLeft = TURN_MS; lastClock = -1;
   $('toast').classList.remove('show');
   lv = { name:'竞技', colors:3, shots:Infinity, push:ARC_PUSH0, goal:'arcade', stone:0, ice:0 };
   grid = [];
@@ -124,12 +135,12 @@ function begin(duel = false){
   over = false; won = false; started = true;
   shot = null; pops = []; floats = [];
   if (duel){
-    lv.colors = 4; lv.push = 0;
+    lv.colors = 6; lv.push = 0;
     fillDuel();
   } else {
     for (let r = 0; r < 4; r++)
       for (let c = 0; c < colsIn(r); c++)
-        grid[r][c] = { t:'n', c: (Math.random() * 3) | 0 };
+        grid[r][c] = { t:'n', c: (Math.random() * 4) | 0 };
   }
   cur = { c: pickColor() }; next = { c: pickColor() };
   $('overlay').classList.remove('show');
@@ -157,6 +168,7 @@ function fire(robot = false){
   if (menu || robot !== botTurn) return;
   if (over || shot || !started) return;
   const a = clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06);
+  keyboardAim = aiming = false;
   shot = { x: W / 2, y: muzzleY(), vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED,
            c: cur.c, power: cur.power || null };
   cur = next; next = { c: pickColor() };
@@ -328,6 +340,7 @@ function crackAround(group){
 
 // 一杆打完的结算：连击、计分、压行、胜负
 function afterShot(popped, loose){
+  timeLeft = TURN_MS;
   if (MODE === 'duel') return endTurn(popped, loose);
   if (popped > 0){
     combo++;
@@ -454,7 +467,8 @@ function finish(win, why){
 
 function fillDuel(){
   for (let r = 0; r < ROWS; r++)
-    grid[r] = Array.from({length:colsIn(r)}, () => r < 5 ? {t:'n',c:Math.floor(Math.random()*4)} : null);
+    grid[r] = Array.from({length:colsIn(r)}, () => r < 4 ? {t:'n',c:Math.floor(Math.random()*6)} : null);
+  grid[4][10] = {t:"n",c:Math.floor(Math.random()*6)};
   staticDirty = true;
 }
 
@@ -595,15 +609,15 @@ function layout(){
   const wrap = $('boardWrap');
   const availW = wrap.clientWidth, availH = wrap.clientHeight;
   if (!availW || !availH) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   let r = availW / (COLS * 2);
-  const needH = (rr) => rr + (DEAD_ROW + 0.6) * rr * SQ3 + rr * 4.0;
-  if (needH(r) > availH) r *= availH / needH(r);
+  const needH = rr => rr * 24 * 1050 / 1032;
+  r = Math.min(r,availH/needH(1));
   const oldR = R;
-  R = Math.max(1,Math.floor(r));
+  R = Math.max(1,r);
   if (shot){ shot.x *= R/oldR; shot.y *= R/oldR; }
   W = R * COLS * 2;
-  H = Math.round(needH(R));
+  H = needH(R);
   canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
   canvas.width = Math.round(W * dpr);
@@ -623,36 +637,24 @@ function marble(color){
   tile.width = tile.height = 160;
   const c = tile.getContext('2d');
   c.translate(80,80);
-  const ink = mix(color,'#06082e',.68), light = mix(color,'#ffffff',.52);
-  const disc = (r,paint) => {
-    c.fillStyle = paint;
-    c.beginPath(); c.arc(0,0,r,0,Math.PI*2); c.fill();
-  };
-  disc(79,'#071024');
-  const rim = c.createLinearGradient(0,-76,0,76);
-  rim.addColorStop(0,light); rim.addColorStop(.5,ink); rim.addColorStop(1,color);
-  disc(76,rim);
-  const body = c.createRadialGradient(-14,-23,4,0,0,74);
-  body.addColorStop(0,mix(color,'#fff',.23));
-  body.addColorStop(.46,color);
-  body.addColorStop(.84,mix(color,'#200448',.52));
-  body.addColorStop(1,ink);
-  disc(72,body);
-  // 透过球底的折射光和上缘反光分开画。
+  const [core,mid,edge,rim] = glass[COLORS.indexOf(color)] ||
+    [mix(color,'#250c32',.52),color,mix(color,'#fff',.52),color];
+  function disk(r,fill){
+    c.fillStyle=fill; c.beginPath(); c.arc(0,0,r,0,Math.PI*2); c.fill();
+  }
+  disk(79,rim);
+  const body=c.createRadialGradient(-9,-9,6,0,0,75);
+  body.addColorStop(0,core); body.addColorStop(.29,core);
+  body.addColorStop(.77,mid); body.addColorStop(1,edge);
+  disk(74,body);
   c.save(); c.clip();
-  const bounce = c.createRadialGradient(10,66,0,10,66,64);
-  bounce.addColorStop(0,light); bounce.addColorStop(.32,color); bounce.addColorStop(1,'transparent');
-  c.scale(1,.93); disc(80,bounce);
+  const light=c.createLinearGradient(-12,-13,23,61);
+  light.addColorStop(0,glass[COLORS.indexOf(color)] ? edge+'00' : 'transparent'); light.addColorStop(1,edge);
+  c.fillStyle=light; c.fillRect(-80,-80,160,160);
   c.restore();
-  const gloss = c.createLinearGradient(0,-68,0,-3);
-  gloss.addColorStop(0,'#ffffffdc'); gloss.addColorStop(.65,'#ffffff38'); gloss.addColorStop(1,'#ffffff00');
-  c.fillStyle = gloss;
-  c.beginPath(); c.ellipse(-6,-29,57,37,-.19,0,Math.PI*2); c.fill();
-  c.fillStyle = '#fff';
-  c.beginPath(); c.ellipse(-32,-43,18,9,-.62,0,Math.PI*2); c.fill();
-  c.beginPath(); c.arc(-49,-23,5,0,Math.PI*2); c.fill();
-  c.strokeStyle = '#ffffff9c'; c.lineWidth = 4; c.lineCap = 'round';
-  c.beginPath(); c.arc(0,0,63,.63,1.19); c.stroke();
+  const shine=c.createLinearGradient(-35,-59,-18,-27);
+  shine.addColorStop(0,'#ffffffdf'); shine.addColorStop(1,'#ffffff45');
+  c.fillStyle=shine;c.beginPath();c.ellipse(-27,-42,22,14,-.56,0,Math.PI*2);c.fill();
   marbleArt.set(color,tile);
   return tile;
 }
@@ -732,78 +734,78 @@ function drawCell(c, r, col, b, scale = 1, alpha = 1){
   else ball(c, x, y, COLORS[b.c], scale, alpha);
 }
 
-// 原创三角龙幼崽。头盾包住脸颊，两侧短角托住发射球。
+// 参考图的小龙以胸前球心为原点，待发球与实际出射点重合。
 function drawDino(c,cx,cy,a,r=R){
-  const look = Math.cos(a);
-  c.save();
-  c.translate(cx,cy+r*.81);
-  c.scale(r*.026,r*.026);
-  c.lineJoin = c.lineCap = 'round';
-  const outline = '#08243d';
-  function paint(path,fill,line=outline,width=4){
-    if (fill){ c.fillStyle=fill; c.fill(path); }
-    if (line){ c.strokeStyle=line; c.lineWidth=width; c.stroke(path); }
+  c.save(); c.translate(cx,cy); c.scale(r/43,r/43);
+  const blue='#7bdcf3', border='#489cac', cream='#fff8be', gold='#ffe961';
+  const look=Math.cos(a);
+  c.lineJoin=c.lineCap='round';
+  function paint(path,fill,line=border,w=3){
+    if(fill){c.fillStyle=fill;c.fill(path)}
+    if(line){c.strokeStyle=line;c.lineWidth=w;c.stroke(path)}
   }
-  function shape(d,...style){ paint(new Path2D(d),...style); }
-  function oval(x,y,w,h,...style){
-    const p=new Path2D();
-    p.ellipse(x,y,w,h,0,0,Math.PI*2); paint(p,...style);
+  function P(d,...args){paint(new Path2D(d),...args)}
+  function E(x,y,w,h,...args){const p=new Path2D();p.ellipse(x,y,w,h,0,0,Math.PI*2);paint(p,...args)}
+  E(3,48,80,11,'#180e4538',null);
+  for(let y=-73;y<29;y+=30)
+    P('M44 '+y+' q47 0 1 26Z',gold,'#a88a35');
+  P('M30 -43 Q58 -36 56 11 Q62 40 90 46 Q60 51 36 42 Q15 55 -43 42 Q-71 0 -38 -46Z',blue);
+  E(0,6,48,43,cream,null);
+  c.save();c.translate(look*6,-67);c.rotate(.21+look*.12);
+  P('M-49 -29 L-61 -40 Q-62 -45 -56 -44 L-51 -41 L-54 -51 Q-49 -58 -45 -50 L-37 -32Z','#cf8b3c','#755120');
+  P('M-9 -44 Q-4 -84 10 -48 L34 -41 Q63 -64 47 -24Z',gold,'#a78b35');
+  P('M-59 6 C-58 -43 -17 -60 22 -49 Q64 -37 57 23 L55 42 Q14 52 -27 39Z',blue);
+  P('M33 -41 L49 -53 Q56 -52 51 -46 L46 -42 Q62 -44 54 -35 L43 -32Z','#e1a143','#775025');
+  for(const [x,y] of [[-26,-24],[14,-23]]){
+    E(x,y,19,23,'white'); E(x+look*5,y-4,10.5,12,'#532d1d',null);
+    E(x+look*5-2,y-11,2.4,3,'white',null);
   }
-  const jade=c.createLinearGradient(0,8,0,91);
-  jade.addColorStop(0,'#adff80'); jade.addColorStop(.5,'#30e79a'); jade.addColorStop(1,'#00978c');
-  const cream='#fff1b3';
-  oval(-4,95,57,6,'#030a18',null);
-  shape('M-18 91 Q-66 98 -78 60 Q-64 72 -49 63 L-20 64Z','#10ba95');
-  shape('M-65 67 L-59 54 L-48 65 L-44 49 L-30 68Z','#ff9646');
-  oval(0,72,36,26,jade);
-  oval(0,79,22,17,cream,null);
-  for (const side of [-1,1]){
-    c.save(); c.scale(side,1);
-    oval(29,89,16,11,'#14ba92');
-    oval(35,91,5,4,cream,null);
-    oval(25,91,4,4,cream,null);
-    c.restore();
+  E(-9,18,57,31,cream,'#b5ccd0',1.5);
+  for(const x of [-23,-12]) E(x,0,2,3,'#a69c63',null);
+  P('M-40 9 Q-34 17 -19 12 Q-8 20 5 13',null,'#a69c63',3);
+  for(const x of [-54,39]){
+    E(x,4,8,6,'#ff9799',null);P('M'+(x-3)+' 5 l3 -5 m1 8 l3 -5',null,'#fff6e1',1.8);
   }
-  c.save();
-  c.translate(look*5,0); c.rotate(look*.065);
-  shape('M0 19 Q-29 -6 -43 9 Q-55 11 -52 25 Q-71 38 -52 52 Q-52 73 -22 65 H22 Q52 73 52 52 Q71 38 52 25 Q55 11 43 9 Q29 -6 0 19Z','#087d89');
-  for (const side of [-1,1]){
-    c.save(); c.scale(side,1);
-    shape('M27 22 Q34 5 43 0 Q48 16 41 30Z','#ffbf43',outline,3);
-    shape('M39 33 Q51 26 54 35 Q52 42 41 43Z','#4ffac3',null);
-    c.restore();
-  }
-  shape('M-43 47 C-46 20 -20 10 0 14 C20 10 46 20 43 47 Q48 72 0 74 Q-48 72 -43 47Z',jade);
-  for (const side of [-1,1]){
-    const x=side*21;
-    oval(x,38,13,16,'#fff',outline,2.6);
-    oval(x+look*4,36,8.8,12,'#112341',null);
-    oval(x+look*4-3,31,3.8,4,'#fff',null);
-    oval(x+look*4+3,41,1.8,2,'#7ceaff',null);
-    oval(side*34,54,6,3.5,'#ff947a',null);
-  }
-  oval(0,60,28,15,cream,outline,2.5);
-  for (const side of [-1,1]) oval(side*8,53,2,2.6,'#8d5a35',null);
-  shape('M-14 60 Q0 65 14 60 Q1 82 -14 60Z','#9b284b',outline,2.4);
-  shape('M-6 67 Q0 63 6 67 Q0 72 -6 67Z','#ff8390',null);
   c.restore();
-  for (const side of [-1,1]){
-    c.save(); c.scale(side,1);
-    oval(31,73,11,9,'#48e9a5',outline,3);
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1);
+    E(46,1,12,23,blue);
+    for(let j=0;j<3;j++)E(45,0+j*7,6,7,'white','#87999b',2);
+    E(48,35,15,18,blue);
+    E(48,38,9,9,'#f3b1a7',null);
+    for(let j=-1;j<=1;j++)E(48+j*7,24+Math.abs(j)*3,3,3,'#f3b1a7',null);
     c.restore();
   }
   c.restore();
 }
 
+function drawSky(c){
+  c.save();c.scale(W/1032,H/1050);
+  const sky=c.createLinearGradient(0,0,0,1050);
+  sky.addColorStop(0,'#100725');sky.addColorStop(.42,'#1b102f');sky.addColorStop(1,'#40217f');
+  c.fillStyle=sky;c.fillRect(0,0,1032,1050);
+  for(const [x,y,r,n,color] of [[205,596,64,5,'#10042066'],[795,548,74,5,'#ffffff0b'],[530,313,58,5,'#0002'],[583,718,32,4,'#ffffff20'],[154,328,22,4,'#fff1']]){
+    c.save();c.translate(x,y);c.rotate(n===4?0:.2);c.beginPath();
+    for(let j=0;j<2*n;j++){
+      const a=j*Math.PI/n, d=j%2?r*(n===4?.25:.56):r;
+      c.lineTo(Math.sin(a)*d,-Math.cos(a)*d);
+    }
+    c.closePath();c.lineJoin='round';c.lineWidth=8;c.strokeStyle=c.fillStyle=color;c.fill();c.stroke();c.restore();
+  }
+  c.fillStyle='#d9ccf050';c.beginPath();c.ellipse(516,1070,740,128,0,0,Math.PI*2);c.fill();
+  c.restore();
+}
+
 function drawStatic(){
   bgCtx.clearRect(0, 0, W, H);
+  drawSky(bgCtx);
   const near = DEAD_ROW - topRow();
   const hot = near <= 2;
-  const dy = cellY(DEAD_ROW) - R * .9;
+  const dy = H * 761 / 1050;
   bgCtx.save();
-  bgCtx.strokeStyle = hot ? 'rgba(244,63,94,.85)' : 'rgba(244,63,94,.34)';
-  bgCtx.lineWidth = hot ? 2.5 : 1.5;
-  bgCtx.setLineDash([6, 6]);
+  bgCtx.strokeStyle = hot ? 'rgba(244,63,94,.85)' : '#d5c2db66';
+  bgCtx.lineWidth = R*.13; bgCtx.lineCap='round';
+  bgCtx.setLineDash([.01,R*.27]);
   bgCtx.beginPath(); bgCtx.moveTo(0, dy); bgCtx.lineTo(W, dy); bgCtx.stroke();
   if (hot){
     const grd = bgCtx.createLinearGradient(0, dy - R * 2.2, 0, dy);
@@ -878,7 +880,7 @@ function draw(){
     ctx.restore();
   }
 
-  if (!over && !shot && started && aimPath.length > 1){
+  if (!over && !shot && started && (aiming || botTurn || keyboardAim) && aimPath.length > 1){
     ctx.save();
     ctx.strokeStyle = 'rgba(190,220,255,.32)';
     ctx.lineWidth = 2; ctx.setLineDash([5, 8]);
@@ -894,6 +896,7 @@ function draw(){
     ctx.restore();
   }
 
+  if (!over) drawDino(ctx,W/2,muzzleY(),aim);
   if (shot){
     if (shot.power === 'laser'){
       ctx.save();
@@ -907,20 +910,14 @@ function draw(){
   }
 
   if (!over){
-    drawDino(ctx, W / 2, muzzleY(), clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06));
+
     if (!shot) handBall(ctx, W / 2, muzzleY(), cur, R);
     const n = nextSpot();
-    ctx.save();
-    ctx.globalAlpha = .9;
-    ctx.strokeStyle = 'rgba(150,180,230,.30)';
-    ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.arc(n.x, n.y, n.r * 1.35, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
     handBall(ctx, n.x, n.y, next, n.r);
   }
 }
 
-function nextSpot(){ return { x: W / 2 + R * 2.6, y: muzzleY() + R * 2.1, r: R * .62 }; }
+function nextSpot(){ return {x:W*.378,y:H*.922,r:R*.74}; }
 
 function mix(a, b, t){
   const A = hex(a), B = hex(b);
@@ -938,6 +935,8 @@ function topRow(){
 
 // ── HUD / 选关 ──
 function syncHud(){
+  updateClock();
+  document.querySelector('.arena').classList.toggle('duel',MODE==='duel');
   $('score').textContent = score.toLocaleString();
   const lvCell = $('lvCell'), goalCell = $('goalCell'), shotsCell = $('shotsCell');
   if (MODE === 'arcade'){
@@ -1005,13 +1004,26 @@ function drawNextMini(){
   handBall(c, w / 2, h / 2, next, Math.min(w, h) * .42);
 }
 
+function updateClock(){
+  const tenth = botTurn ? -2 : Math.ceil(timeLeft/100);
+  if (lastClock === tenth) return;
+  lastClock = tenth;
+  $('clock').textContent = botTurn ? 'AI' : Math.ceil(timeLeft/1000);
+  $('countdown').style.setProperty('--sweep', (timeLeft/TURN_MS*360)+'deg');
+}
 function tick(now){
   rafId = requestAnimationFrame(tick);
-  const dt = Math.min(now - lastT, 60);
+  const elapsed = Math.max(0, now - lastT);
+  const dt = Math.min(elapsed, 60);
   lastT = now;
   if (menu || document.hidden) return;
   if (!over && botTurn && !shot && (botWait -= dt) <= 0) fire(true);
   if (over){ if (needsDraw){ draw(); needsDraw = false; } return; }
+  if (!shot && !botTurn){
+    timeLeft = Math.max(0,timeLeft - elapsed);
+    if (!timeLeft) fire();
+  }
+  updateClock();
   if (shot) step(dt);
   if (pops.length || floats.length) stepPops(dt);
   if (needsDraw || shot || pops.length || floats.length){ draw(); needsDraw = false; }
@@ -1050,6 +1062,7 @@ function bindAim(){
 
   window.addEventListener('keydown', (e) => {
     if (menu || over || botTurn || !started || shot) return;
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') keyboardAim = true;
     if (e.code === 'ArrowLeft'){ aim -= .06; needsDraw = true; }
     if (e.code === 'ArrowRight'){ aim += .06; needsDraw = true; }
     if (e.code === 'Space'){ e.preventDefault(); fire(); }
@@ -1148,9 +1161,15 @@ function init(){
   const logo = $('mascot').getContext('2d');
   logo.scale(2,2);
   logo.imageSmoothingQuality = "high";
-  drawDino(logo,90,23,-Math.PI/2,22);
-  for (const [i,x,y,size] of [[0,34,26,13],[2,149,37,15],[3,135,14,8],[1,90,23,22]])
+  drawDino(logo,90,69,-Math.PI/2,21);
+  for (const [i,x,y,size] of [[0,34,26,13],[2,149,37,15],[3,135,14,8],[2,90,69,21]])
     logo.drawImage(marble(COLORS[i]),x-size,y-size,size*2,size*2);
+  const face = document.createElement('canvas');
+  face.width = face.height = 120;
+  drawDino(face.getContext('2d'),60,125,-Math.PI/2,39);
+  document.querySelector('.arena').style.setProperty('--portrait','url('+face.toDataURL()+')');
+  $('arenaMenu').onclick = lobby;
+  document.addEventListener('visibilitychange',()=>{lastT=performance.now();aiming=false;});
   bindAim();
   syncMute();
 
