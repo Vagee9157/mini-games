@@ -66,7 +66,11 @@ const colsIn = (r) => r % 2 ? COLS - 1 : COLS;
 function cellX(r, c){ return R + c * R * 2 + (r % 2 ? R : 0); }
 function cellY(r){ return R + r * R * SQ3; }
 
-function neighbours(r, c){
+// 交错网格的邻接关系固定，连消和试算共用。
+const adjacency = Array.from({length:ROWS}, (_,r) =>
+  Array.from({length:colsIn(r)}, (_,c) => buildNeighbours(r,c)));
+function neighbours(r,c){ return adjacency[r][c]; }
+function buildNeighbours(r, c){
   const odd = r % 2;
   const d = odd
     ? [[-1,0],[1,0],[0,-1],[1,-1],[0,1],[1,1]]
@@ -124,7 +128,7 @@ function begin(duel = false){
   MODE = duel ? 'duel' : 'arcade';
   difficulty = selected;
   botScore = 0; botTurn = false; botWait = 0;
-  aiming = false; aim = humanAim = -Math.PI / 2;
+  keyboardAim = aiming = false; aim = humanAim = -Math.PI / 2;
   menu = false; timeLeft = TURN_MS; lastClock = -1;
   $('toast').classList.remove('show');
   lv = { name:'竞技', colors:3, shots:Infinity, push:ARC_PUSH0, goal:'arcade', stone:0, ice:0 };
@@ -240,16 +244,25 @@ function substep(s){
     return;
   }
 
-  if (shot.y <= R){ land(); return; }
+  if (shot.y <= R || hitsGrid(shot.x,shot.y)) land();
+}
 
-  const rr = (R * 1.86) ** 2;
-  for (let r = 0; r < ROWS; r++){
-    for (let c = 0; c < colsIn(r); c++){
-      if (!grid[r][c]) continue;
-      const dx = shot.x - cellX(r, c), dy = shot.y - cellY(r);
-      if (dx * dx + dy * dy < rr){ land(); return; }
+// 瞄准和飞行共用碰撞检测，只查距离小于碰撞半径的行列。
+function hitsGrid(x,y){
+  const radius = R * 1.86, rowHeight = R * SQ3;
+  const first = Math.max(0,Math.ceil((y - radius - R) / rowHeight));
+  const last = Math.min(ROWS-1,Math.floor((y + radius - R) / rowHeight));
+  for (let r=first; r<=last; r++){
+    const offset = x - cellX(r,0);
+    const left = Math.max(0,Math.ceil((offset-radius)/(2*R)));
+    const right = Math.min(grid[r].length-1,Math.floor((offset+radius)/(2*R)));
+    for (let col=left; col<=right; col++){
+      if (!grid[r][col]) continue;
+      const dx=x-cellX(r,col), dy=y-cellY(r);
+      if (dx*dx+dy*dy < radius*radius) return true;
     }
   }
+  return false;
 }
 
 function killCell(r, c, fall){
@@ -262,18 +275,25 @@ function killCell(r, c, fall){
 const colorOf = (b) => b.t === 's' ? '#8a97ad' : b.t === 'g' ? '#facc15' : COLORS[b.c];
 
 // 落到最近的空格（必须挨着已有泡泡或在第一行，不然会浮着）
-function landing(x, y){
-  const b = { r: -1, c: -1, d: Infinity };
-  for (let r = 0; r < ROWS; r++){
-    for (let c = 0; c < colsIn(r); c++){
+function landingSpots(){
+  const spots = [];
+  for (let r=0; r<ROWS; r++){
+    for (let c=0; c<grid[r].length; c++){
       if (grid[r][c]) continue;
-      if (r > 0 && !neighbours(r, c).some(([nr, nc]) => grid[nr][nc])) continue;
-      const dx = cellX(r, c) - x, dy = cellY(r) - y;
-      const d = dx * dx + dy * dy;
-      if (d < b.d){ b.d = d; b.r = r; b.c = c; }
+      if (r && !neighbours(r,c).some(([nr,nc])=>grid[nr][nc])) continue;
+      spots.push({r,c,x:cellX(r,c),y:cellY(r)});
     }
   }
-  return b;
+  return spots;
+}
+function landing(x,y,spots=landingSpots()){
+  let closest = {r:-1,c:-1}, distance = Infinity;
+  for (const spot of spots){
+    const dx = spot.x-x, dy = spot.y-y;
+    const d = dx*dx+dy*dy;
+    if (d < distance){ closest = spot; distance = d; }
+  }
+  return closest;
 }
 function land(){
   const b = landing(shot.x, shot.y);
@@ -520,12 +540,13 @@ function planBot(){
   let bestValue = -Infinity, chosen = -Math.PI/2, exchange = false;
   const hands = difficulty && cur.c !== next.c ? [cur,next] : [cur];
   const cache = new Map();
+  const spots = landingSpots();
   for (let i=0; i<bot.samples; i++){
     aim = -Math.PI/2 + bot.spread * (2*i/(bot.samples-1)-1);
     traceAim();
     if (!difficulty && aimPath.length > 2) continue;
     const end = aimPath[aimPath.length-1];
-    const {r,c} = landing(end.x,end.y);
+    const {r,c} = landing(end.x,end.y,spots);
     for (const hand of hands){
       const key = [r,c,hand.c].join(',');
       if (!cache.has(key)) cache.set(key,evaluateCell(r,c,hand.c,difficulty === 2));
@@ -575,7 +596,7 @@ function stepPops(dt){
     f.t += dt; f.y -= 34 * s;
     if (f.t > 900) floats.splice(i, 1);
   }
-  if (pops.length || floats.length) needsDraw = true;
+  needsDraw = true; // 最后一帧也要擦掉残影
 }
 
 // 瞄准线走一遍，撞墙折回来，碰到泡泡或顶就停。只在角度变了时算，不是每帧。
@@ -584,21 +605,14 @@ function traceAim(){
   const pts = [{ x: W / 2, y: muzzleY() }];
   let x = W / 2, y = muzzleY();
   let vx = Math.cos(a), vy = Math.sin(a);
-  const stepLen = R * .25, hitR2 = (R * 1.86) ** 2;
+  const stepLen = R * .25;
   let bounces = 0;
   for (let i = 0; i < 640; i++){
     x += vx * stepLen; y += vy * stepLen;
     if (x < R){ x = R; vx = -vx; pts.push({ x, y }); if (++bounces > 10) break; }
     else if (x > W - R){ x = W - R; vx = -vx; pts.push({ x, y }); if (++bounces > 10) break; }
     if (y <= R){ pts.push({ x, y }); break; }
-    let hit = false;
-    for (let r = 0; r < ROWS && !hit; r++)
-      for (let c = 0; c < grid[r].length; c++){
-        if (!grid[r][c]) continue;
-        const dx = x - cellX(r, c), dy = y - cellY(r);
-        if (dx * dx + dy * dy < hitR2){ hit = true; break; }
-      }
-    if (hit) break;
+    if (hitsGrid(x,y)) break;
   }
   pts.push({ x, y });
   aimPath = pts;
@@ -606,6 +620,7 @@ function traceAim(){
 
 // ── 画面 ──
 function layout(){
+  if (menu || over) return;
   const wrap = $('boardWrap');
   const availW = wrap.clientWidth, availH = wrap.clientHeight;
   if (!availW || !availH) return;
@@ -615,7 +630,11 @@ function layout(){
   r = Math.min(r,availH/needH(1));
   const oldR = R;
   R = Math.max(1,r);
-  if (shot){ shot.x *= R/oldR; shot.y *= R/oldR; }
+  if (R !== oldR){
+    const ratio = R/oldR;
+    if (shot){ shot.x *= ratio; shot.y *= ratio; shot.travel = (shot.travel || 0)*ratio; }
+    for (const item of [...pops,...floats]){ item.x *= ratio; item.y *= ratio; }
+  }
   W = R * COLS * 2;
   H = needH(R);
   canvas.style.width = W + 'px';
@@ -905,13 +924,11 @@ function draw(){
   for (const p of pops){
     const a = p.fall ? Math.max(0, 1 - p.t / 1100) : Math.max(0, 1 - p.t / 260);
     const sc = p.fall ? 1 : 1 + (p.t / 260) * .5;
-    const keep = R;
     ctx.save(); ctx.globalAlpha = a;
     if (p.type === 's') stoneBall(ctx, p.x, p.y, sc, 1);
     else if (p.type === 'g') goalBall(ctx, p.x, p.y, sc, 1);
     else ball(ctx, p.x, p.y, p.color, sc, 1);
     ctx.restore();
-    R = keep;
   }
 
   for (const f of floats){
@@ -1014,6 +1031,9 @@ function syncHud(){
 
 function renderPowers(){
   const bar = $('powerBar');
+  const signature = skin + ':' + powers.join(',');
+  if (bar.childElementCount && bar.dataset.signature === signature) return;
+  bar.dataset.signature = signature;
   bar.innerHTML = '';
   for (let i = 0; i < 3; i++){
     const b = document.createElement('button');
@@ -1052,7 +1072,8 @@ function updateClock(){
   const tenth = botTurn ? -2 : Math.ceil(timeLeft/100);
   if (lastClock === tenth) return;
   lastClock = tenth;
-  $('clock').textContent = botTurn ? 'AI' : Math.ceil(timeLeft/1000);
+  const label = botTurn ? 'AI' : String(Math.ceil(timeLeft/1000));
+  if ($('clock').textContent !== label) $('clock').textContent = label;
   $('countdown').style.setProperty('--sweep', (timeLeft/TURN_MS*360)+'deg');
 }
 function tick(now){
@@ -1093,7 +1114,7 @@ function bindAim(){
     aiming = true; setAim(p);
   };
   const move = (e) => { if (!aiming) return; setAim(point(e)); };
-  const end = () => { if (!aiming) return; aiming = false; fire(); };
+  const end = e => { if (!aiming) return; setAim(point(e)); aiming = false; fire(); };
 
   canvas.addEventListener('pointerdown', e => {
     if (!e.isPrimary || e.button !== 0) return;
@@ -1101,8 +1122,8 @@ function bindAim(){
     start(e);
   });
   canvas.addEventListener('pointermove', e => { if (e.isPrimary) move(e); });
-  canvas.addEventListener('pointerup', e => { if (e.isPrimary) end(); });
-  canvas.addEventListener('pointercancel', () => { aiming = false; });
+  canvas.addEventListener('pointerup', e => { if (e.isPrimary) end(e); });
+  canvas.addEventListener('pointercancel', e => { if (e.isPrimary){ aiming = false; needsDraw = true; } });
 
   window.addEventListener('keydown', (e) => {
     if (menu || over || botTurn || !started || shot) return;
