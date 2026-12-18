@@ -190,3 +190,16 @@
 #skinList button[aria-pressed=true]{border-color:#6bebff;color:#6bebff;background:#234054}
 #skinList button[aria-pressed=true]::before{content:"✓"}
 #skins .pbtn{margin-top:16px;width:100%}
+
+/* 对战时上方为实时缩略盘，保留主盘的触控空间。 */
+#rival{display:none}
+.arena.duel:not(:has(.overlay.show)){width:min(85.57vw,calc((100dvh - 176px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * .57),520px)}
+.duel:not(:has(.overlay.show)) #rival{
+  display:grid;grid-template-columns:1fr 45% 1fr;align-items:center;
+  text-align:center;background:linear-gradient(130deg,#281551,#442080);
+  color:#e2d6ff;font:500 clamp(9px,3cqw,14px)/1.6 system-ui;
+  border-radius:4cqw 4cqw 0 0;padding-block:1.5cqw
+}
+#cpuBoard{display:block;width:100%;aspect-ratio:1032/1050;pointer-events:none;border-radius:1.6cqw;box-shadow:0 0 0 1px #cdb3ff66}
+#cpuName{display:block;color:#fff;font-size:1.2em}
+#rival i{display:block;width:5cqw;aspect-ratio:1;margin:0 auto 1cqw;border-radius:50%;background:radial-gradient(circle at 35% 30%,white 15%,#d3e0eb 65%,white)}

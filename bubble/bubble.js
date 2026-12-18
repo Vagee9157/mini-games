@@ -1,4 +1,4 @@
-/* 泡泡龙 · 单人积分与轮流对战 */
+/* 泡泡龙 · 单人积分与双盘对战 */
 (() => {
 'use strict';
 
@@ -30,34 +30,43 @@ const isPop  = (b) => !!b && b.t === 'n';          // 能参与同色消除的
 const isHard = (b) => !!b && (b.t === 's' || b.t === 'g');
 
 // ── 状态 ──
-let grid = [];
+
 let R = 24, W = 0, H = 0;
 let MODE = 'arcade', lv = null;
-const ROUNDS = 12;
+
 const bots = [
   { name:'新手', samples:9, spread:.72, error:.095, tip:'只打直线，偶尔瞄偏' },
   { name:'进阶', samples:23, spread:1.04, error:.065, tip:'会换球，能借墙反弹' },
   { name:'高手', samples:91, spread:1.35, error:0, tip:'会计算整串掉落的得分' }
 ];
-let selected = 1, difficulty = 1, botScore = 0, botTurn = false, botWait = 0;
-let menu = true, humanAim = -Math.PI / 2;
+let selected = 1, difficulty = 1, botWait = 0, planned = false;
+let menu = true;
 let best = 0, wave = 0;             // 竞技模式：历史最高分 / 已经压下来几行
-let cur = null, next = null;        // { c } 或 { power:'bomb'|'rainbow'|'laser' }
-let shot = null;
-let aim = -Math.PI / 2, aiming = false;
-let score = 0, fired = 0, combo = 0, rescued = 0;
-let powers = [];                    // 手上的道具，最多 3 个
+let aiming = false, combo = 0, rescued = 0;
+let powers = [];
 let over = false, won = false, started = false;
-let pops = [], floats = [];         // 消除动画 / 飘字
-let staticDirty = true, needsDraw = true;
-let aimPath = [];
 let rafId = 0, lastT = 0;
-
-
 const canvas = $('board');
-const ctx = canvas.getContext('2d');
-const bg = document.createElement('canvas');
-const bgCtx = bg.getContext('2d');
+function resetField(side){
+  Object.assign(side, {
+    grid: [], cur:null, next:null, shot:null, aim:-Math.PI/2, aimPath:[],
+    score:0, fired:0, sent:0, incoming:0, pops:[], floats:[],
+    staticDirty:true, needsDraw:true
+  });
+  return side;
+}
+function makeField(surface){
+  const bg = document.createElement('canvas');
+  return resetField({surface,ctx:surface.getContext('2d'),bg,bgCtx:bg.getContext('2d')});
+}
+const player = makeField(canvas), cpu = makeField($('cpuBoard'));
+// 两块盘共用碰撞、消除、绘制逻辑。每次只同步推进一个盘，外部输入始终操作玩家盘。
+let field = player;
+function onField(side, run){
+  const previous = field;
+  field = side;
+  try { return run(); } finally { field = previous; }
+}
 
 function muzzleY(){ return H * 955 / 1050; }
 
@@ -103,7 +112,7 @@ function ring(r0, c0, n){
 const ARC_PUSH0 = 8;        // 开局每 8 发压一行
 const ARC_PUSH_MIN = 3;     // 间隔压到 3 发就不再缩
 function arcadeTune(){
-  const f = fired;
+  const f = field.fired;
   lv.colors = f < 25 ? 4 : f < 70 ? 5 : 6;
   lv.push = Math.max(ARC_PUSH_MIN, ARC_PUSH0 - Math.floor(f / 26));
   // 障碍从第 35 发开始掺进新压下来的行里，越往后越多
@@ -127,29 +136,34 @@ function arcadeCell(){
 function begin(duel = false){
   MODE = duel ? 'duel' : 'arcade';
   difficulty = selected;
-  botScore = 0; botTurn = false; botWait = 0;
-  keyboardAim = aiming = false; aim = humanAim = -Math.PI / 2;
+  resetField(player); resetField(cpu);
+  planned = false; botWait = 2400;
+  keyboardAim = aiming = false;
+  document.querySelector('.arena').classList.toggle('duel',duel);
   menu = false; timeLeft = TURN_MS; lastClock = -1;
   $('toast').classList.remove('show');
   lv = { name:'竞技', colors:3, shots:Infinity, push:ARC_PUSH0, goal:'arcade', stone:0, ice:0 };
-  grid = [];
-  for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
-  score = 0; fired = 0; combo = 0; rescued = 0; wave = 0;
+  for (let r = 0; r < ROWS; r++) field.grid.push(new Array(colsIn(r)).fill(null));
+  combo = 0; rescued = 0; wave = 0;
   powers = [];
   over = false; won = false; started = true;
-  shot = null; pops = []; floats = [];
+
   if (duel){
     lv.colors = 6; lv.push = 0;
     fillDuel();
   } else {
     for (let r = 0; r < 4; r++)
       for (let c = 0; c < colsIn(r); c++)
-        grid[r][c] = { t:'n', c: (Math.random() * 4) | 0 };
+        field.grid[r][c] = { t:'n', c: (Math.random() * 4) | 0 };
   }
-  cur = { c: pickColor() }; next = { c: pickColor() };
+  field.cur = { c: pickColor() }; field.next = { c: pickColor() };
+  if (duel){
+    cpu.grid = player.grid.map(row => row.map(b => b && {...b}));
+    cpu.cur = {...player.cur}; cpu.next = {...player.next};
+  }
   $('overlay').classList.remove('show');
   layout();
-  staticDirty = true; needsDraw = true;
+  field.staticDirty = true; field.needsDraw = true;
   if (!duel) arcadeTune();
   traceAim(); syncHud();
   lastT = performance.now();
@@ -160,7 +174,7 @@ function begin(duel = false){
 function pickColor(){
   const live = new Set();
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < colsIn(r); c++){
-    const b = grid[r][c];
+    const b = field.grid[r][c];
     if (b && (b.t === 'n' || b.t === 'i')) live.add(b.c);
   }
   const pool = live.size ? [...live] : Array.from({ length: lv.colors }, (_, i) => i);
@@ -168,38 +182,37 @@ function pickColor(){
 }
 
 // ── 发射 ──
-function fire(robot = false){
-  if (menu || robot !== botTurn) return;
-  if (over || shot || !started) return;
-  const a = clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06);
-  keyboardAim = aiming = false;
-  shot = { x: W / 2, y: muzzleY(), vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED,
-           c: cur.c, power: cur.power || null };
-  cur = next; next = { c: pickColor() };
-  if (!botTurn) humanAim = aim;
-  fired++;
-  sfx(shot.power ? 'power' : 'shoot');
+function fire(){
+  if (menu) return;
+  if (over || field.shot || !started) return;
+  const a = clamp(field.aim, -Math.PI * 0.94, -Math.PI * 0.06);
+  if (field === player) keyboardAim = aiming = false;
+  field.shot = { x: W / 2, y: muzzleY(), vx: Math.cos(a) * SPEED, vy: Math.sin(a) * SPEED,
+           c: field.cur.c, power: field.cur.power || null };
+  field.cur = field.next; field.next = { c: pickColor() };
+  field.fired++;
+  sfx(field.shot.power ? 'power' : 'shoot');
   syncHud();
-  needsDraw = true;
+  field.needsDraw = true;
 }
 
 function swap(){
-  if (menu || botTurn) return;
-  if (over || shot || !started) return;
-  const t = cur; cur = next; next = t;
-  traceAim(); sfx('swap'); syncHud(); needsDraw = true;
+  if (menu) return;
+  if (over || field.shot || !started) return;
+  const t = field.cur; field.cur = field.next; field.next = t;
+  traceAim(); sfx('swap'); syncHud(); field.needsDraw = true;
 }
 
 // 点道具栏：把道具装到手上（原来手里那颗退回去当下一颗）
 function armPower(i){
   if (menu || MODE === 'duel') return;
-  if (over || shot || !started) return;
+  if (over || field.shot || !started) return;
   const p = powers[i];
   if (!p) return;
   powers.splice(i, 1);
-  if (!cur.power) next = cur;
-  cur = { c: -1, power: p };
-  traceAim(); sfx('swap'); syncHud(); needsDraw = true;
+  if (!field.cur.power) field.next = field.cur;
+  field.cur = { c: -1, power: p };
+  traceAim(); sfx('swap'); syncHud(); field.needsDraw = true;
 }
 
 function grantPower(){
@@ -211,40 +224,40 @@ function grantPower(){
 }
 
 function step(dt){
-  if (!shot) return;
+  if (!field.shot) return;
   // 瞄准线和实际飞行使用相同步长，避免不同帧率下反弹位置偏移。
   const stride = R * .25;
-  shot.travel = (shot.travel || 0) + SPEED * dt / 1000;
-  while (shot && shot.travel >= stride){
-    shot.travel -= stride;
+  field.shot.travel = (field.shot.travel || 0) + SPEED * dt / 1000;
+  while (field.shot && field.shot.travel >= stride){
+    field.shot.travel -= stride;
     substep(stride / SPEED);
   }
-  needsDraw = true;
+  field.needsDraw = true;
 }
 
 function substep(s){
-  shot.x += shot.vx * s;
-  shot.y += shot.vy * s;
+  field.shot.x += field.shot.vx * s;
+  field.shot.y += field.shot.vy * s;
 
-  if (shot.x < R){ shot.x = R; shot.vx = Math.abs(shot.vx); }
-  if (shot.x > W - R){ shot.x = W - R; shot.vx = -Math.abs(shot.vx); }
+  if (field.shot.x < R){ field.shot.x = R; field.shot.vx = Math.abs(field.shot.vx); }
+  if (field.shot.x > W - R){ field.shot.x = W - R; field.shot.vx = -Math.abs(field.shot.vx); }
 
   // 激光：不落地，一路穿过去，碰到什么消什么
-  if (shot.power === 'laser'){
+  if (field.shot.power === 'laser'){
     const rr = (R * 1.55) ** 2;
     let hit = 0;
     for (let r = 0; r < ROWS; r++)
       for (let c = 0; c < colsIn(r); c++){
-        if (!grid[r][c]) continue;
-        const dx = shot.x - cellX(r, c), dy = shot.y - cellY(r);
+        if (!field.grid[r][c]) continue;
+        const dx = field.shot.x - cellX(r, c), dy = field.shot.y - cellY(r);
         if (dx * dx + dy * dy < rr){ killCell(r, c); hit++; }
       }
-    if (hit){ score += hit * 15; staticDirty = true; }
-    if (shot.y <= R){ shot = null; afterShot(hit, 0); }
+    if (hit){ field.score += hit * 15; field.staticDirty = true; }
+    if (field.shot.y <= R){ field.shot = null; afterShot(hit, 0); }
     return;
   }
 
-  if (shot.y <= R || hitsGrid(shot.x,shot.y)) land();
+  if (field.shot.y <= R || hitsGrid(field.shot.x,field.shot.y)) land();
 }
 
 // 瞄准和飞行共用碰撞检测，只查距离小于碰撞半径的行列。
@@ -255,9 +268,9 @@ function hitsGrid(x,y){
   for (let r=first; r<=last; r++){
     const offset = x - cellX(r,0);
     const left = Math.max(0,Math.ceil((offset-radius)/(2*R)));
-    const right = Math.min(grid[r].length-1,Math.floor((offset+radius)/(2*R)));
+    const right = Math.min(field.grid[r].length-1,Math.floor((offset+radius)/(2*R)));
     for (let col=left; col<=right; col++){
-      if (!grid[r][col]) continue;
+      if (!field.grid[r][col]) continue;
       const dx=x-cellX(r,col), dy=y-cellY(r);
       if (dx*dx+dy*dy < radius*radius) return true;
     }
@@ -266,21 +279,21 @@ function hitsGrid(x,y){
 }
 
 function killCell(r, c, fall){
-  const b = grid[r][c];
+  const b = field.grid[r][c];
   if (!b) return;
   addPop(r, c, colorOf(b), fall, b.t);
-  if (b.t === 'g'){ rescued++; score += 300; addFloat(r, c, '救出!'); }
-  grid[r][c] = null;
+  if (b.t === 'g'){ rescued++; field.score += 300; addFloat(r, c, '救出!'); }
+  field.grid[r][c] = null;
 }
-const colorOf = (b) => b.t === 's' ? '#8a97ad' : b.t === 'g' ? '#facc15' : COLORS[b.c];
+const colorOf = (b) => b.t === 'w' ? '#ffffff' : b.t === 's' ? '#8a97ad' : b.t === 'g' ? '#facc15' : COLORS[b.c];
 
 // 落到最近的空格（必须挨着已有泡泡或在第一行，不然会浮着）
 function landingSpots(){
   const spots = [];
   for (let r=0; r<ROWS; r++){
-    for (let c=0; c<grid[r].length; c++){
-      if (grid[r][c]) continue;
-      if (r && !neighbours(r,c).some(([nr,nc])=>grid[nr][nc])) continue;
+    for (let c=0; c<field.grid[r].length; c++){
+      if (field.grid[r][c]) continue;
+      if (r && !neighbours(r,c).some(([nr,nc])=>field.grid[nr][nc])) continue;
       spots.push({r,c,x:cellX(r,c),y:cellY(r)});
     }
   }
@@ -295,18 +308,30 @@ function landing(x,y,spots=landingSpots()){
   }
   return closest;
 }
+// 只染落点的直接邻格。试算时保留原球，结束后恢复。
+function colorContacts(r,c,color){
+  const changed = [];
+  for (const [y,x] of neighbours(r,c)){
+    const ball = field.grid[y][x];
+    if (ball?.t !== 'w') continue;
+    changed.push([y,x,ball]);
+    field.grid[y][x] = {t:'n',c:color};
+  }
+  return changed;
+}
+
 function land(){
-  const b = landing(shot.x, shot.y);
-  const sh = shot;
-  shot = null;
+  const b = landing(field.shot.x, field.shot.y);
+  const sh = field.shot;
+  field.shot = null;
   if (b.r < 0){ afterShot(0, 0); return; }
 
   // 炸弹：不留在盘上，直接把周围两圈端掉
   if (sh.power === 'bomb'){
     let n = 0;
-    for (const [r, c] of ring(b.r, b.c, 2)) if (grid[r][c]){ killCell(r, c); n++; }
-    score += n * 20;
-    staticDirty = true;
+    for (const [r, c] of ring(b.r, b.c, 2)) if (field.grid[r][c]){ killCell(r, c); n++; }
+    field.score += n * 20;
+    field.staticDirty = true;
     sfx('boom');
     const loose = dropFloating();
     afterShot(n, loose);
@@ -318,16 +343,17 @@ function land(){
   if (sh.power === 'rainbow'){
     const cnt = {};
     for (const [nr, nc] of neighbours(b.r, b.c)){
-      const nb = grid[nr][nc];
+      const nb = field.grid[nr][nc];
       if (nb && nb.t === 'n') cnt[nb.c] = (cnt[nb.c] || 0) + 1;
     }
     const keys = Object.keys(cnt);
     color = keys.length ? +keys.sort((x, y) => cnt[y] - cnt[x])[0] : pickColor();
   }
 
-  grid[b.r][b.c] = { t:'n', c: color };
-  staticDirty = true;
+  field.grid[b.r][b.c] = { t:'n', c: color };
+  field.staticDirty = true;
 
+  if (MODE === 'duel') colorContacts(b.r,b.c,color);
   const same = sameGroup(b.r, b.c);
   let popped = 0, loose = 0;
   if (same.length >= 3){
@@ -350,23 +376,23 @@ function crackAround(group){
       const k = nr + ',' + nc;
       if (seen.has(k)) continue;
       seen.add(k);
-      const b = grid[nr][nc];
+      const b = field.grid[nr][nc];
       if (!b || b.t !== 'i') continue;
       b.hp--;
-      if (b.hp <= 0) grid[nr][nc] = { t:'n', c: b.c };
-      staticDirty = true;
+      if (b.hp <= 0) field.grid[nr][nc] = { t:'n', c: b.c };
+      field.staticDirty = true;
     }
 }
 
 // 一杆打完的结算：连击、计分、压行、胜负
 function afterShot(popped, loose){
-  timeLeft = TURN_MS;
+  if (field === player) timeLeft = TURN_MS;
   if (MODE === 'duel') return endTurn(popped, loose);
   if (popped > 0){
     combo++;
     const mul = Math.min(5, combo);
     const gain = (popped * 10 + loose * 25) * mul;
-    score += gain;
+    field.score += gain;
     if (popped >= 5) grantPower();
     if (combo >= 2) toast(`${combo} 连击 ×${mul}`);
     else if (loose >= 3) toast(`掉了 ${loose} 颗！`);
@@ -374,14 +400,14 @@ function afterShot(popped, loose){
     combo = 0;
   }
   arcadeTune();
-  if (lv.push && fired % lv.push === 0) pushDown();
+  if (lv.push && field.fired % lv.push === 0) pushDown();
   checkEnd();
   traceAim(); syncHud();
 }
 
 // 同色连通块（只算普通泡，石头/冰/目标不参与）
 function sameGroup(r0, c0){
-  const base = grid[r0][c0];
+  const base = field.grid[r0][c0];
   if (!isPop(base)) return [];
   const seen = new Set([r0 + ',' + c0]);
   const out = [[r0, c0]], q = [[r0, c0]];
@@ -389,7 +415,7 @@ function sameGroup(r0, c0){
     const [r, c] = q.pop();
     for (const [nr, nc] of neighbours(r, c)){
       const k = nr + ',' + nc;
-      const nb = grid[nr][nc];
+      const nb = field.grid[nr][nc];
       if (seen.has(k) || !isPop(nb) || nb.c !== base.c) continue;
       seen.add(k); out.push([nr, nc]); q.push([nr, nc]);
     }
@@ -400,20 +426,22 @@ function sameGroup(r0, c0){
 // 从顶行灌一遍，灌不到的就是悬空的，整串掉下来
 function dropFloating(countOnly = false){
   const safe = new Set(), q = [];
-  for (let c = 0; c < colsIn(0); c++) if (grid[0][c]){ safe.add('0,' + c); q.push([0, c]); }
+  for (let c = 0; c < colsIn(0); c++) if (field.grid[0][c]){ safe.add('0,' + c); q.push([0, c]); }
   while (q.length){
     const [r, c] = q.pop();
     for (const [nr, nc] of neighbours(r, c)){
       const k = nr + ',' + nc;
-      if (safe.has(k) || !grid[nr][nc]) continue;
+      if (safe.has(k) || !field.grid[nr][nc]) continue;
       safe.add(k); q.push([nr, nc]);
     }
   }
   let n = 0;
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < colsIn(r); c++)
-      if (grid[r][c] && !safe.has(r + ',' + c)){ if (!countOnly) killCell(r, c, true); n++; }
-  if (n && !countOnly) staticDirty = true;
+      if (field.grid[r][c] && !safe.has(r + ',' + c)){ // 白球也会掉落，但不计入反击。
+        if (field.grid[r][c].t !== 'w') n++;
+        if (!countOnly) killCell(r,c,true); }
+  if (n && !countOnly) field.staticDirty = true;
   return n;
 }
 
@@ -424,17 +452,17 @@ function pushDown(){
   const times = MODE === 'arcade' ? (lv.pushRows || 1) : 1;
   for (let i = 0; i < times; i++) pushOneRow();
   dropFloating();
-  staticDirty = true;
+  field.staticDirty = true;
   toast(times > 1 ? `压下来 ${times} 行！` : '压下来一行');
 }
 
 function pushOneRow(){
   for (let r = ROWS - 1; r > 0; r--){
-    const src = grid[r - 1], dst = grid[r];
+    const src = field.grid[r - 1], dst = field.grid[r];
     for (let c = 0; c < dst.length; c++) dst[c] = c < src.length ? src[c] : null;
   }
-  grid[0] = new Array(colsIn(0)).fill(null);
-  for (let c = 0; c < colsIn(0); c++) grid[0][c] = arcadeCell();
+  field.grid[0] = new Array(colsIn(0)).fill(null);
+  for (let c = 0; c < colsIn(0); c++) field.grid[0][c] = arcadeCell();
   wave++;
 }
 
@@ -444,7 +472,7 @@ function checkEnd(){
   let anyPop = false, deep = false;
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < colsIn(r); c++){
-      const b = grid[r][c];
+      const b = field.grid[r][c];
       if (!b) continue;
       if (b.t === 'n' || b.t === 'i') anyPop = true;
       if (r >= DEAD_ROW) deep = true;
@@ -459,103 +487,132 @@ function checkEnd(){
 
 // 全清了给一笔奖励再续上，别让人因为打得太好反而没得打
 function refillArcade(){
-  score += 500;
+  field.score += 500;
   toast('全清 +500');
   for (let r = 0; r < 2; r++)
-    for (let c = 0; c < colsIn(r); c++) grid[r][c] = arcadeCell();
-  staticDirty = true; needsDraw = true;
+    for (let c = 0; c < colsIn(r); c++) field.grid[r][c] = arcadeCell();
+  field.staticDirty = true; field.needsDraw = true;
   syncHud();
 }
 
 function finish(win, why){
   over = true; won = win; aiming = false;
   const duel = MODE === 'duel';
-  if (!duel && score > best){
-    best = score;
+  if (!duel && field.score > best){
+    best = field.score;
     try { localStorage.setItem(BEST_KEY, String(best)); } catch {}
   }
-  $('verdict').textContent = !duel ? '本局结束' : win ? '你赢了！' : score === botScore ? '平局' : '机器人获胜';
+  $('verdict').textContent = !duel ? '本局结束' : win ? '你赢了！' : '机器人获胜';
   $('reason').textContent = why;
-  $('endScore').textContent = score.toLocaleString();
-  $('otherScore').textContent = (duel ? botScore : best).toLocaleString();
+  $('endScore').textContent = player.score.toLocaleString();
+  $('otherScore').textContent = (duel ? cpu.score : best).toLocaleString();
   $('otherLabel').textContent = duel ? bots[difficulty].name + '机器人' : '个人最高';
   $('lobby').hidden = true; $('result').hidden = false;
   $('overlay').classList.add('show');
   sfx(win ? 'win' : 'over');
-  syncHud(); needsDraw = true;
+  syncHud(); field.needsDraw = true;
 }
 
 function fillDuel(){
   for (let r = 0; r < ROWS; r++)
-    grid[r] = Array.from({length:colsIn(r)}, () => r < 4 ? {t:'n',c:Math.floor(Math.random()*6)} : null);
-  grid[4][10] = {t:"n",c:Math.floor(Math.random()*6)};
-  staticDirty = true;
+    field.grid[r] = Array.from({length:colsIn(r)}, () => r < 4 ? {t:'n',c:Math.floor(Math.random()*6)} : null);
+  field.grid[4][10] = {t:"n",c:Math.floor(Math.random()*6)};
+  field.staticDirty = true;
+}
+
+// 对方有球在空中时，攻击等待落点结算，避免半途改变碰撞路径。
+function receiveWhite(){
+  if (!field.incoming || field.shot || over) return;
+  const amount = field.incoming;
+  field.incoming = 0;
+  for (let i=0; i<amount; i++){
+    const edge = [];
+    for (let c=0; c<COLS; c++){
+      let r=DEAD_ROW;
+      while (r>=0 && !field.grid[r][c]) r--;
+      if (r<0) continue;
+      const col = Math.min(c,colsIn(r+1)-1);
+      if (!field.grid[r+1][col]) edge.push([r+1,col]);
+    }
+    if (!edge.length) break;
+    const [r,c] = edge[Math.floor(Math.random()*edge.length)];
+    field.grid[r][c] = {t:'w',c:-1};
+    field.staticDirty = field.needsDraw = true;
+    if (r>=DEAD_ROW){
+      finish(field===cpu,field===cpu ? '白球把对方压到了底线' : '白球压到了你的底线');
+      return;
+    }
+  }
+  if (field===cpu) planned=false;
+  else toast('收到白球 ×'+amount);
+  traceAim();
 }
 
 function endTurn(popped, loose){
-  const gain = popped * 10 + loose * 25;
-  if (botTurn) botScore += gain;
-  else score += gain;
-  if (gain) toast((botTurn ? '机器人' : '你') + ' +' + gain);
-  if (fired >= ROUNDS * 2){
-    finish(score > botScore, '双方各发射 ' + ROUNDS + ' 颗 · ' + bots[difficulty].name + '对战');
+  const opponent = field===player ? cpu : player;
+  field.score += popped*10 + loose*25;
+  field.sent += loose;
+  opponent.incoming += loose;
+  if (topRow() >= DEAD_ROW){
+    finish(field===cpu,field===cpu ? '机器人触底' : '你的泡泡触底');
     return;
   }
-  // 盘面过浅时补球，保持双方都有目标。触线时重铺，双方仍有相同出手机会。
-  if (topRow() >= DEAD_ROW || !grid.some(row => row.some(Boolean))) fillDuel();
-  else if (topRow() < 2) { pushOneRow(); pushOneRow(); dropFloating(); staticDirty = true; }
-  // 上一手可能清掉了某种颜色，避免双方拿到无法配对的球。
-  const available = new Set(grid.flat().filter(Boolean).map(b => b.c));
-  for (const hand of [cur,next]) if (!available.has(hand.c)) hand.c = pickColor();
-  botTurn = !botTurn;
-  aim = humanAim;
-  if (botTurn){
-    planBot();
-    botWait = 850;
+  const colors = new Set(field.grid.flat().filter(isPop).map(b=>b.c));
+  if (!colors.size){
+    finish(field===player,field===player ? '你先清空了彩球' : '机器人先清空了彩球');
+    return;
   }
-  traceAim(); syncHud(); needsDraw = true;
+  for (const hand of [field.cur,field.next]) if (!colors.has(hand.c)) hand.c = pickColor();
+  if (field===cpu){
+    planned=false; botWait=[3400,2600,1950][difficulty];
+  } else if (loose) toast('送出白球 ×'+loose);
+  receiveWhite();
+  if (!over && loose) onField(opponent,receiveWhite);
+  if (!over){ traceAim(); syncHud(); }
 }
 
 // 以真实瞄准轨迹的终点试放，不修改手牌、分数或特效。
 function evaluateCell(r,c,color,expert){
   if (r < 0) return -Infinity;
-  grid[r][c] = {t:'n',c:color};
+  field.grid[r][c] = {t:'n',c:color};
+  const changed = colorContacts(r,c,color);
   const group = sameGroup(r,c);
   let value = group.length === 2 ? 5 : 0;
   if (group.length >= 3){
     value = group.length * 10;
     if (expert){
-      const saved = group.map(([y,x]) => grid[y][x]);
-      for (const [y,x] of group) grid[y][x] = null;
+      const saved = group.map(([y,x]) => field.grid[y][x]);
+      for (const [y,x] of group) field.grid[y][x] = null;
       value += dropFloating(true) * 25;
-      group.forEach(([y,x],i) => { grid[y][x] = saved[i]; });
+      group.forEach(([y,x],i) => { field.grid[y][x] = saved[i]; });
     }
   }
-  grid[r][c] = null;
+  for (const [y,x,ball] of changed) field.grid[y][x] = ball;
+  field.grid[r][c] = null;
   return value - r * .12;
 }
 
 function planBot(){
   const bot = bots[difficulty];
   let bestValue = -Infinity, chosen = -Math.PI/2, exchange = false;
-  const hands = difficulty && cur.c !== next.c ? [cur,next] : [cur];
+  const hands = difficulty && field.cur.c !== field.next.c ? [field.cur,field.next] : [field.cur];
   const cache = new Map();
   const spots = landingSpots();
   for (let i=0; i<bot.samples; i++){
-    aim = -Math.PI/2 + bot.spread * (2*i/(bot.samples-1)-1);
+    field.aim = -Math.PI/2 + bot.spread * (2*i/(bot.samples-1)-1);
     traceAim();
-    if (!difficulty && aimPath.length > 2) continue;
-    const end = aimPath[aimPath.length-1];
+    if (!difficulty && field.aimPath.length > 2) continue;
+    const end = field.aimPath[field.aimPath.length-1];
     const {r,c} = landing(end.x,end.y,spots);
     for (const hand of hands){
       const key = [r,c,hand.c].join(',');
       if (!cache.has(key)) cache.set(key,evaluateCell(r,c,hand.c,difficulty === 2));
-      const value = cache.get(key) + Math.random() * [45,6,.15][difficulty] - aimPath.length * .08;
-      if (value > bestValue){ bestValue = value; chosen = aim; exchange = hand === next; }
+      const value = cache.get(key) + Math.random() * [45,6,.15][difficulty] - field.aimPath.length * .08;
+      if (value > bestValue){ bestValue = value; chosen = field.aim; exchange = hand === field.next; }
     }
   }
-  if (exchange) [cur,next] = [next,cur];
-  aim = chosen + bot.error * (Math.random()*2-1);
+  if (exchange) [field.cur,field.next] = [field.next,field.cur];
+  field.aim = chosen + bot.error * (Math.random()*2-1);
 }
 
 // ── 飘字 / 消除动画 ──
@@ -568,10 +625,10 @@ function toast(text){
   toastT = setTimeout(() => el.classList.remove('show'), 1000);
 }
 function addFloat(r, c, text){
-  floats.push({ x: cellX(r, c), y: cellY(r), text, t: 0 });
+  field.floats.push({ x: cellX(r, c), y: cellY(r), text, t: 0 });
 }
 function addPop(r, c, color, fall, type){
-  pops.push({
+  field.pops.push({
     x: cellX(r, c), y: cellY(r), color, t: 0, fall: !!fall, type,
     vx: fall ? (Math.random() - .5) * 120 : 0,
     vy: fall ? 40 + Math.random() * 80 : 0,
@@ -579,8 +636,8 @@ function addPop(r, c, color, fall, type){
 }
 function stepPops(dt){
   const s = dt / 1000;
-  for (let i = pops.length - 1; i >= 0; i--){
-    const p = pops[i];
+  for (let i = field.pops.length - 1; i >= 0; i--){
+    const p = field.pops[i];
     p.t += dt;
     if (p.fall){
       p.vy += 1500 * s;
@@ -589,19 +646,19 @@ function stepPops(dt){
       if (p.x < R){ p.x = R; p.vx = Math.abs(p.vx) * .7; }
       if (p.x > W - R){ p.x = W - R; p.vx = -Math.abs(p.vx) * .7; }
     }
-    if (p.t > (p.fall ? 1100 : 260) || p.y > H + R) pops.splice(i, 1);
+    if (p.t > (p.fall ? 1100 : 260) || p.y > H + R) field.pops.splice(i, 1);
   }
-  for (let i = floats.length - 1; i >= 0; i--){
-    const f = floats[i];
+  for (let i = field.floats.length - 1; i >= 0; i--){
+    const f = field.floats[i];
     f.t += dt; f.y -= 34 * s;
-    if (f.t > 900) floats.splice(i, 1);
+    if (f.t > 900) field.floats.splice(i, 1);
   }
-  needsDraw = true; // 最后一帧也要擦掉残影
+  field.needsDraw = true; // 最后一帧也要擦掉残影
 }
 
 // 瞄准线走一遍，撞墙折回来，碰到泡泡或顶就停。只在角度变了时算，不是每帧。
 function traceAim(){
-  const a = clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06);
+  const a = clamp(field.aim, -Math.PI * 0.94, -Math.PI * 0.06);
   const pts = [{ x: W / 2, y: muzzleY() }];
   let x = W / 2, y = muzzleY();
   let vx = Math.cos(a), vy = Math.sin(a);
@@ -615,7 +672,7 @@ function traceAim(){
     if (hitsGrid(x,y)) break;
   }
   pts.push({ x, y });
-  aimPath = pts;
+  field.aimPath = pts;
 }
 
 // ── 画面 ──
@@ -630,22 +687,28 @@ function layout(){
   r = Math.min(r,availH/needH(1));
   const oldR = R;
   R = Math.max(1,r);
+  const fields = MODE==='duel' ? [player,cpu] : [player];
   if (R !== oldR){
     const ratio = R/oldR;
-    if (shot){ shot.x *= ratio; shot.y *= ratio; shot.travel = (shot.travel || 0)*ratio; }
-    for (const item of [...pops,...floats]){ item.x *= ratio; item.y *= ratio; }
+    for (const side of fields){
+      if (side.shot){side.shot.x *= ratio; side.shot.y *= ratio; side.shot.travel = (side.shot.travel || 0)*ratio;}
+      for (const item of [...side.pops,...side.floats]){item.x *= ratio; item.y *= ratio;}
+    }
   }
   W = R * COLS * 2;
   H = needH(R);
   canvas.style.width = W + 'px';
   canvas.style.height = H + 'px';
-  canvas.width = Math.round(W * dpr);
-  canvas.height = Math.round(H * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  bg.width = canvas.width; bg.height = canvas.height;
-  bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  staticDirty = true; needsDraw = true;
-  traceAim();
+  for (const side of fields) onField(side,()=>{
+    const density = side===cpu ? Math.min(1.5,dpr) : dpr;
+    side.surface.width = Math.round(W*density);
+    side.surface.height = Math.round(H*density);
+    side.ctx.setTransform(density,0,0,density,0,0);
+    side.bg.width=side.surface.width; side.bg.height=side.surface.height;
+    side.bgCtx.setTransform(density,0,0,density,0,0);
+    side.staticDirty = side.needsDraw = true;
+    traceAim();
+  });
 }
 
 // 同一套玻璃球用于棋盘、手牌和预览。预绘高分辨率球面，飞行时只缩放贴图。
@@ -789,9 +852,18 @@ function goalBall(c, x, y, scale = 1, alpha = 1){
   c.restore();
 }
 
+function whiteBall(c,x,y,scale=1,alpha=1){
+  c.save();
+  c.globalAlpha *= alpha;
+  const r=R*scale;
+  const g=c.createRadialGradient(x-r*.28,y-r*.35,0,x,y,r);
+  g.addColorStop(0,'#fff');g.addColorStop(.54,'#f4f6ff');g.addColorStop(.88,'#b5c1de');g.addColorStop(1,'#7181a3');
+  c.fillStyle=g;c.beginPath();c.arc(x,y,r*.98,0,Math.PI*2);c.fill();c.restore();
+}
 function drawCell(c, r, col, b, scale = 1, alpha = 1){
   const x = cellX(r, col), y = cellY(r);
-  if (b.t === 's') stoneBall(c, x, y, scale, alpha);
+  if (b.t === 'w') whiteBall(c,x,y,scale,alpha);
+  else if (b.t === 's') stoneBall(c, x, y, scale, alpha);
   else if (b.t === 'i') iceBall(c, x, y, COLORS[b.c], b.hp, scale, alpha);
   else if (b.t === 'g') goalBall(c, x, y, scale, alpha);
   else ball(c, x, y, COLORS[b.c], scale, alpha);
@@ -860,28 +932,28 @@ function drawSky(c){
 }
 
 function drawStatic(){
-  bgCtx.clearRect(0, 0, W, H);
-  drawSky(bgCtx);
+  field.bgCtx.clearRect(0, 0, W, H);
+  drawSky(field.bgCtx);
   const near = DEAD_ROW - topRow();
   const hot = near <= 2;
   const dy = H * 761 / 1050;
-  bgCtx.save();
-  bgCtx.strokeStyle = hot ? 'rgba(244,63,94,.85)' : '#d5c2db66';
-  bgCtx.lineWidth = R*.13; bgCtx.lineCap='round';
-  bgCtx.setLineDash([.01,R*.27]);
-  bgCtx.beginPath(); bgCtx.moveTo(0, dy); bgCtx.lineTo(W, dy); bgCtx.stroke();
+  field.bgCtx.save();
+  field.bgCtx.strokeStyle = hot ? 'rgba(244,63,94,.85)' : '#d5c2db66';
+  field.bgCtx.lineWidth = R*.13; field.bgCtx.lineCap='round';
+  field.bgCtx.setLineDash([.01,R*.27]);
+  field.bgCtx.beginPath(); field.bgCtx.moveTo(0, dy); field.bgCtx.lineTo(W, dy); field.bgCtx.stroke();
   if (hot){
-    const grd = bgCtx.createLinearGradient(0, dy - R * 2.2, 0, dy);
+    const grd = field.bgCtx.createLinearGradient(0, dy - R * 2.2, 0, dy);
     grd.addColorStop(0, 'rgba(244,63,94,0)');
     grd.addColorStop(1, 'rgba(244,63,94,.16)');
-    bgCtx.fillStyle = grd;
-    bgCtx.fillRect(0, dy - R * 2.2, W, R * 2.2);
+    field.bgCtx.fillStyle = grd;
+    field.bgCtx.fillRect(0, dy - R * 2.2, W, R * 2.2);
   }
-  bgCtx.restore();
+  field.bgCtx.restore();
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < colsIn(r); c++)
-      if (grid[r][c]) drawCell(bgCtx, r, c, grid[r][c]);
-  staticDirty = false;
+      if (field.grid[r][c]) drawCell(field.bgCtx, r, c, field.grid[r][c]);
+  field.staticDirty = false;
 }
 
 // 手里/下一颗的画法：道具有自己的样子
@@ -917,64 +989,65 @@ function powerBall(c, x, y, kind, scale = 1){
 
 function draw(){
   if (!W || !H) return;
-  ctx.clearRect(0, 0, W, H);
-  if (staticDirty) drawStatic();
-  ctx.drawImage(bg, 0, 0, W, H);
+  field.ctx.clearRect(0, 0, W, H);
+  if (field.staticDirty) drawStatic();
+  field.ctx.drawImage(field.bg, 0, 0, W, H);
 
-  for (const p of pops){
+  for (const p of field.pops){
     const a = p.fall ? Math.max(0, 1 - p.t / 1100) : Math.max(0, 1 - p.t / 260);
     const sc = p.fall ? 1 : 1 + (p.t / 260) * .5;
-    ctx.save(); ctx.globalAlpha = a;
-    if (p.type === 's') stoneBall(ctx, p.x, p.y, sc, 1);
-    else if (p.type === 'g') goalBall(ctx, p.x, p.y, sc, 1);
-    else ball(ctx, p.x, p.y, p.color, sc, 1);
-    ctx.restore();
+    field.ctx.save(); field.ctx.globalAlpha = a;
+    if (p.type === 'w') whiteBall(field.ctx,p.x,p.y,sc);
+    else if (p.type === 's') stoneBall(field.ctx, p.x, p.y, sc, 1);
+    else if (p.type === 'g') goalBall(field.ctx, p.x, p.y, sc, 1);
+    else ball(field.ctx, p.x, p.y, p.color, sc, 1);
+    field.ctx.restore();
   }
 
-  for (const f of floats){
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, 1 - f.t / 900);
-    ctx.fillStyle = '#facc15';
-    ctx.font = `600 ${Math.round(R * .78)}px "Noto Sans SC", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(f.text, f.x, f.y);
-    ctx.restore();
+  for (const f of field.floats){
+    field.ctx.save();
+    field.ctx.globalAlpha = Math.max(0, 1 - f.t / 900);
+    field.ctx.fillStyle = '#facc15';
+    field.ctx.font = `600 ${Math.round(R * .78)}px "Noto Sans SC", sans-serif`;
+    field.ctx.textAlign = 'center';
+    field.ctx.fillText(f.text, f.x, f.y);
+    field.ctx.restore();
   }
 
-  if (!over && !shot && started && (aiming || botTurn || keyboardAim) && aimPath.length > 1){
-    ctx.save();
-    ctx.strokeStyle = 'rgba(190,220,255,.32)';
-    ctx.lineWidth = 2; ctx.setLineDash([5, 8]);
-    ctx.beginPath();
-    ctx.moveTo(aimPath[0].x, aimPath[0].y);
-    for (let i = 1; i < aimPath.length; i++) ctx.lineTo(aimPath[i].x, aimPath[i].y);
-    ctx.stroke(); ctx.setLineDash([]);
-    const e = aimPath[aimPath.length - 1];
-    ctx.globalAlpha = .5;
-    ctx.strokeStyle = cur.power ? '#e879f9' : COLORS[cur.c];
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(e.x, e.y, R * .9, 0, Math.PI * 2); ctx.stroke();
-    ctx.restore();
+  if (!over && !field.shot && started && (field===cpu ? planned : aiming || keyboardAim) && field.aimPath.length > 1){
+    field.ctx.save();
+    field.ctx.strokeStyle = 'rgba(190,220,255,.32)';
+    field.ctx.lineWidth = 2; field.ctx.setLineDash([5, 8]);
+    field.ctx.beginPath();
+    field.ctx.moveTo(field.aimPath[0].x, field.aimPath[0].y);
+    for (let i = 1; i < field.aimPath.length; i++) field.ctx.lineTo(field.aimPath[i].x, field.aimPath[i].y);
+    field.ctx.stroke(); field.ctx.setLineDash([]);
+    const e = field.aimPath[field.aimPath.length - 1];
+    field.ctx.globalAlpha = .5;
+    field.ctx.strokeStyle = field.cur.power ? '#e879f9' : COLORS[field.cur.c];
+    field.ctx.lineWidth = 2;
+    field.ctx.beginPath(); field.ctx.arc(e.x, e.y, R * .9, 0, Math.PI * 2); field.ctx.stroke();
+    field.ctx.restore();
   }
 
-  if (!over) drawDino(ctx,W/2,muzzleY(),aim);
-  if (shot){
-    if (shot.power === 'laser'){
-      ctx.save();
-      ctx.strokeStyle = 'rgba(120,210,255,.75)';
-      ctx.lineWidth = R * .5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(shot.x, shot.y); ctx.lineTo(shot.x - shot.vx * .05, shot.y - shot.vy * .05);
-      ctx.stroke(); ctx.restore();
+  if (!over) drawDino(field.ctx,W/2,muzzleY(),field.aim);
+  if (field.shot){
+    if (field.shot.power === 'laser'){
+      field.ctx.save();
+      field.ctx.strokeStyle = 'rgba(120,210,255,.75)';
+      field.ctx.lineWidth = R * .5; field.ctx.lineCap = 'round';
+      field.ctx.beginPath(); field.ctx.moveTo(field.shot.x, field.shot.y); field.ctx.lineTo(field.shot.x - field.shot.vx * .05, field.shot.y - field.shot.vy * .05);
+      field.ctx.stroke(); field.ctx.restore();
     }
-    if (shot.power) powerBall(ctx, shot.x, shot.y, shot.power);
-    else ball(ctx, shot.x, shot.y, COLORS[shot.c]);
+    if (field.shot.power) powerBall(field.ctx, field.shot.x, field.shot.y, field.shot.power);
+    else ball(field.ctx, field.shot.x, field.shot.y, COLORS[field.shot.c]);
   }
 
   if (!over){
 
-    if (!shot) handBall(ctx, W / 2, muzzleY(), cur, R);
+    if (!field.shot) handBall(field.ctx, W / 2, muzzleY(), field.cur, R);
     const n = nextSpot();
-    handBall(ctx, n.x, n.y, next, n.r);
+    handBall(field.ctx, n.x, n.y, field.next, n.r);
   }
 }
 
@@ -990,15 +1063,16 @@ function hex(h){
 }
 function topRow(){
   for (let r = ROWS - 1; r >= 0; r--)
-    for (let c = 0; c < colsIn(r); c++) if (grid[r][c]) return r;
+    for (let c = 0; c < colsIn(r); c++) if (field.grid[r][c]) return r;
   return 0;
 }
 
 // ── HUD / 选关 ──
 function syncHud(){
+  if (field!==player) return onField(player,syncHud);
   updateClock();
   document.querySelector('.arena').classList.toggle('duel',MODE==='duel');
-  $('score').textContent = score.toLocaleString();
+  $('score').textContent = field.score.toLocaleString();
   const lvCell = $('lvCell'), goalCell = $('goalCell'), shotsCell = $('shotsCell');
   if (MODE === 'arcade'){
     // 竞技模式看的是：最高分、离底线还有几行、连击
@@ -1012,18 +1086,19 @@ function syncHud(){
     shotsCell.classList.toggle('warn', left <= 2);
   } else {
     lvCell.querySelector('span').textContent = bots[difficulty].name + '机器人';
-    $('lvName').textContent = botScore;
-    goalCell.querySelector('span').textContent = '回合';
-    $('goal').textContent = Math.min(ROUNDS,Math.floor((fired - (shot ? 1 : 0))/2)+1) + '/' + ROUNDS;
-    shotsCell.querySelector('span').textContent = '出手';
-    $('shots').textContent = botTurn ? '对手' : '你';
+    $('lvName').textContent = cpu.score;
+    goalCell.querySelector('span').textContent = '送出白球';
+    $('goal').textContent = player.sent;
+    shotsCell.querySelector('span').textContent = '对方送出';
+    $('shots').textContent = cpu.sent;
     shotsCell.classList.remove('warn');
+    $('cpuName').textContent = bots[difficulty].name + '机器人';
+    $('cpuLeft').textContent = Math.max(0,DEAD_ROW-onField(cpu,topRow))+' 行触底';
   }
   const duel = MODE === 'duel';
   $('score').previousElementSibling.textContent = duel ? '你' : '得分';
-  $('fireBtn').textContent = duel && botTurn ? '对手出手中' : '发射';
-  $('fireBtn').disabled = $('swapBtn').disabled = !!shot || botTurn || menu || over;
-  $('hint').textContent = duel ? '轮流发射 · 消除每颗 10 分 · 掉落每颗 25 分' : '拖动瞄准，松手发射 · 一次消除 5 颗可获得道具';
+  $('fireBtn').disabled = $('swapBtn').disabled = !!player.shot || menu || over;
+  $('hint').textContent = duel ? '打落彩球送白球 · 先清空彩球获胜，触底即败' : '拖动瞄准，松手发射 · 一次消除 5 颗可获得道具';
   if (duel) $('powerBar').replaceChildren();
   else renderPowers();
   drawNextMini();
@@ -1061,18 +1136,18 @@ function drawNextMini(){
   const cv = $('nextCv'), c = cv.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = cv.clientWidth, h = cv.clientHeight;
-  if (!w || !h || !next) return;
+  if (!w || !h || !field.next) return;
   cv.width = w * dpr; cv.height = h * dpr;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
-  handBall(c, w / 2, h / 2, next, Math.min(w, h) * .42);
+  handBall(c, w / 2, h / 2, field.next, Math.min(w, h) * .42);
 }
 
 function updateClock(){
-  const tenth = botTurn ? -2 : Math.ceil(timeLeft/100);
+  const tenth = Math.ceil(timeLeft/100);
   if (lastClock === tenth) return;
   lastClock = tenth;
-  const label = botTurn ? 'AI' : String(Math.ceil(timeLeft/1000));
+  const label = String(Math.ceil(timeLeft/1000));
   if ($('clock').textContent !== label) $('clock').textContent = label;
   $('countdown').style.setProperty('--sweep', (timeLeft/TURN_MS*360)+'deg');
 }
@@ -1082,16 +1157,29 @@ function tick(now){
   const dt = Math.min(elapsed, 60);
   lastT = now;
   if (menu || document.hidden) return;
-  if (!over && botTurn && !shot && (botWait -= dt) <= 0) fire(true);
-  if (over){ if (needsDraw){ draw(); needsDraw = false; } return; }
-  if (!shot && !botTurn){
+  if (over) return;
+  if (!player.shot){
     timeLeft = Math.max(0,timeLeft - elapsed);
     if (!timeLeft) fire();
   }
   updateClock();
-  if (shot) step(dt);
-  if (pops.length || floats.length) stepPops(dt);
-  if (needsDraw || shot || pops.length || floats.length){ draw(); needsDraw = false; }
+  advanceBoard(dt);
+  if (!over && MODE==='duel') onField(cpu,()=>{
+    if (!cpu.shot){
+      botWait -= elapsed;
+      if (!planned && botWait<=650){
+        planBot(); traceAim(); planned=true; cpu.needsDraw=true;
+      }
+      if (botWait<=0) fire();
+    }
+    advanceBoard(dt);
+  });
+}
+
+function advanceBoard(dt){
+  if (field.shot) step(dt);
+  if (field.pops.length || field.floats.length) stepPops(dt);
+  if (field.needsDraw){ draw(); field.needsDraw = false; }
 }
 
 // ── 输入：拖着瞄，松手发 ──
@@ -1104,11 +1192,11 @@ function bindAim(){
   const setAim = (p) => {
     const dx = p.x - W / 2, dy = p.y - muzzleY();
     if (dy > -R * .4) return;
-    aim = Math.atan2(dy, dx);
-    traceAim(); needsDraw = true;
+    field.aim = Math.atan2(dy, dx);
+    traceAim(); field.needsDraw = true;
   };
   const start = (e) => {
-    if (menu || botTurn || over || shot || !started) return;
+    if (menu || over || field.shot || !started) return;
     const p = point(e), n = nextSpot();
     if (Math.hypot(p.x - n.x, p.y - n.y) < n.r * 1.9){ swap(); return; }
     aiming = true; setAim(p);
@@ -1123,20 +1211,20 @@ function bindAim(){
   });
   canvas.addEventListener('pointermove', e => { if (e.isPrimary) move(e); });
   canvas.addEventListener('pointerup', e => { if (e.isPrimary) end(e); });
-  canvas.addEventListener('pointercancel', e => { if (e.isPrimary){ aiming = false; needsDraw = true; } });
+  canvas.addEventListener('pointercancel', e => { if (e.isPrimary){ aiming = false; field.needsDraw = true; } });
 
   window.addEventListener('keydown', (e) => {
-    if (menu || over || botTurn || !started || shot) return;
+    if (menu || over || !started || field.shot) return;
     if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') keyboardAim = true;
-    if (e.code === 'ArrowLeft'){ aim -= .06; needsDraw = true; }
-    if (e.code === 'ArrowRight'){ aim += .06; needsDraw = true; }
+    if (e.code === 'ArrowLeft'){ field.aim -= .06; field.needsDraw = true; }
+    if (e.code === 'ArrowRight'){ field.aim += .06; field.needsDraw = true; }
     if (e.code === 'Space'){ e.preventDefault(); fire(); }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'ArrowDown'){ e.preventDefault(); swap(); }
     if (e.code === 'KeyR') restart();
     if (e.code === 'Digit1') armPower(0);
     if (e.code === 'Digit2') armPower(1);
     if (e.code === 'Digit3') armPower(2);
-    aim = clamp(aim, -Math.PI * 0.94, -Math.PI * 0.06);
+    field.aim = clamp(field.aim, -Math.PI * 0.94, -Math.PI * 0.06);
     traceAim();
   });
 }
@@ -1200,7 +1288,7 @@ function sfx(k){
 function selectBot(i){
   selected = i;
   document.querySelectorAll('[data-bot]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.bot === i)));
-  $('botInfo').textContent = bots[i].tip + '。同盘轮流，各 12 发，分高者胜。';
+  $('botInfo').textContent = bots[i].tip + '。双方同时打，掉落一颗彩球就给对方加一颗白球。先清空彩球赢，先触底输。';
 }
 function lobby(){
   menu = true; aiming = false;
@@ -1219,7 +1307,7 @@ function syncSkin(){
   $('skinName').textContent = skinNames.get(skin);
   for (const button of $('skinList').children)
     button.setAttribute('aria-pressed', String(button.value === skin));
-  staticDirty = needsDraw = true;
+  field.staticDirty = field.needsDraw = true;
   const logo = $('mascot').getContext('2d');
   logo.setTransform(2,0,0,2,0,0);
   logo.clearRect(0,0,180,100);
@@ -1259,7 +1347,7 @@ function init(){
     best = +localStorage.getItem(BEST_KEY) || 0;
   } catch { /* 忽略 */ }
 
-  for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
+  for (let r = 0; r < ROWS; r++) field.grid.push(new Array(colsIn(r)).fill(null));
   layout();
   initSkins();
   const face = document.createElement('canvas');
@@ -1304,12 +1392,13 @@ function syncMute(){
 }
 
 window.__bubble = {
-  get grid(){ return grid; },
-  get state(){ return {MODE,best,wave,score,botScore,botTurn,difficulty,menu,fired,combo,over,won,started,R,W,H,cur,next,shot:!!shot}; },
+  get grid(){ return player.grid; },
+  get cpuGrid(){ return cpu.grid; },
+  get state(){ return {MODE,best,wave,score:player.score,botScore:cpu.score,difficulty,menu,fired:player.fired,botFired:cpu.fired,sent:player.sent,received:cpu.sent,combo,over,won,started,R,W,H,cur:player.cur,next:player.next,shot:!!player.shot}; },
   fire, swap, armPower,
-  get lv(){ return lv; }, set fired(v){ fired = v; }, grantPower, dropFloating, checkEnd,
+  get lv(){ return lv; }, set fired(v){ player.fired = v; }, grantPower, dropFloating, checkEnd,
   land: () => land(), pushDown,
-  setAim: (a) => { aim = a; traceAim(); needsDraw = true; },
+  setAim: (a) => { player.aim = a; traceAim(); player.needsDraw = true; },
   give: (p) => { powers.push(p); syncHud(); },
   colsIn, neighbours, cellX, cellY, muzzleY, sameGroup, COLORS, DEAD_ROW, ROWS, COLS,
 };

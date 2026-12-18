@@ -20,7 +20,7 @@
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../assets/ui.css?v=03017f7e">
-<link rel="stylesheet" href="bubble.css?v=c2f2db5d">
+<link rel="stylesheet" href="bubble.css?v=ffb7c41f">
 </head>
 <body>
 <div class="topline"></div>
@@ -44,6 +44,11 @@
   </header>
 
   <div class="arena">
+  <aside id="rival">
+    <div><strong id="cpuName"></strong><span id="cpuLeft"></span></div>
+    <canvas id="cpuBoard" aria-label="机器人实时棋盘"></canvas>
+    <div><i></i>碰到的白球<br>变成发射球颜色</div>
+  </aside>
   <div class="hud">
     <div class="cell hi" id="lvCell"><span>最高</span><b id="lvName">0</b></div>
     <div class="cell" id="goalCell"><span>目标</span><b id="goal">清空</b></div>
@@ -103,7 +108,7 @@
   <div id="skinList"></div>
   <form method="dialog"><button class="pbtn">完成</button></form>
 </dialog>
-<script src="bubble.js?v=ba126b90"></script>
+<script src="bubble.js?v=05384309"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {
