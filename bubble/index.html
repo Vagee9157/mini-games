@@ -20,7 +20,7 @@
 <link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/shared.css?v=5c706aa6">
 <link rel="stylesheet" href="../assets/ui.css?v=03017f7e">
-<link rel="stylesheet" href="bubble.css?v=de1129e5">
+<link rel="stylesheet" href="bubble.css?v=c2f2db5d">
 </head>
 <body>
 <div class="topline"></div>
@@ -63,7 +63,9 @@
         <section id="lobby">
           <canvas class="orb" id="mascot" width="360" height="200" aria-hidden="true"></canvas>
           <h2>泡泡<span class="neon">龙</span></h2>
+          <button id="openSkins" aria-haspopup="dialog">球样式设置 · <span id="skinName"></span> ›</button>
           <p>每次 15 秒，超时自动发射。拖动瞄准，松手发射。三颗同色相连就消除，<br>打断连接，悬空的泡泡整串掉落。</p>
+          <button class="pbtn" id="resumeBtn" hidden>继续当前游戏</button>
           <button class="pbtn" id="startBtn">积分模式 · 开始</button>
           <p class="record">个人最高　<b id="startBest">0</b></p>
           <div class="divider">机器人对战</div>
@@ -72,7 +74,6 @@
           </div>
           <p id="botInfo"></p>
           <button class="pbtn duel" id="vsBtn">开始对战</button>
-          <button class="pbtn ghost" id="resumeBtn" hidden>继续当前游戏</button>
         </section>
         <section id="result" hidden>
           <h2 id="verdict"></h2>
@@ -96,7 +97,13 @@
   <div class="hint" id="hint"></div>
 </div>
 
-<script src="bubble.js?v=96cd40c5"></script>
+<dialog id="skins" aria-labelledby="skinTitle">
+  <h2 id="skinTitle">球样式设置</h2>
+  <p>点选切换，六种颜色顺序相同</p>
+  <div id="skinList"></div>
+  <form method="dialog"><button class="pbtn">完成</button></form>
+</dialog>
+<script src="bubble.js?v=43b1d561"></script>
 <script>
 // 注册 Service Worker：装好之后断网也能玩（高铁、地铁、飞机上）
 if ('serviceWorker' in navigator) {

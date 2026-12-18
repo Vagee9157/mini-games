@@ -175,3 +175,18 @@
  .arena .boardwrap{padding:0}
  .game .pad{width:104px}
 }
+
+#openSkins{color:#99edff;background:#45ddff10;border:1px solid #72e4ff55;border-radius:24px;min-height:40px;padding:0 16px;margin:2px auto 12px;cursor:pointer}
+#resumeBtn:not([hidden]){margin-bottom:10px}
+#resumeBtn:not([hidden]) + #startBtn{background:#ffffff10;color:white;box-shadow:none}
+#skins{margin:auto;width:min(92vw,390px);max-height:90dvh;overflow:auto;touch-action:pan-y;border:1px solid #a494ef66;background:linear-gradient(155deg,#29204b,#101329 70%);border-radius:22px;padding:18px;color:white}
+#skins::backdrop{background:#07061bc9}
+#skins h2{font-size:20px;margin:0}
+#skins p{font-size:12px;color:#c8c2e1;margin:6px 0 14px}
+#skinList{display:grid;gap:8px}
+#skinList button{display:grid;grid-template-columns:14px 1fr 64%;align-items:center;text-align:left;padding:14px 10px;background:#09071b88;border:1px solid #ffffff21;border-radius:14px;font-size:13px;color:#ecebff;cursor:pointer}
+#skinList button::before{content:""}
+#skinList canvas{width:100%;min-width:0}
+#skinList button[aria-pressed=true]{border-color:#6bebff;color:#6bebff;background:#234054}
+#skinList button[aria-pressed=true]::before{content:"✓"}
+#skins .pbtn{margin-top:16px;width:100%}

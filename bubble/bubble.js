@@ -631,8 +631,16 @@ function layout(){
 
 // 同一套玻璃球用于棋盘、手牌和预览。预绘高分辨率球面，飞行时只缩放贴图。
 const marbleArt = new Map();
-function marble(color){
-  if (marbleArt.has(color)) return marbleArt.get(color);
+const skinNames = new Map([
+  ['glass','经典玻璃'], ['velvet','丝绒哑光'], ['star','双星琉璃'],
+  ['jelly','蜜糖果冻'], ['halo','极光水晶']
+]);
+const SKIN_KEY = 'bubble.skin.v1';
+let skin = 'glass';
+
+function marble(color, style = skin){
+  const key = style + color;
+  if (marbleArt.has(key)) return marbleArt.get(key);
   const tile = document.createElement('canvas');
   tile.width = tile.height = 160;
   const c = tile.getContext('2d');
@@ -642,20 +650,56 @@ function marble(color){
   function disk(r,fill){
     c.fillStyle=fill; c.beginPath(); c.arc(0,0,r,0,Math.PI*2); c.fill();
   }
+  function glow(x,y,stops){
+    const g = c.createRadialGradient(x,y,3,0,0,76);
+    for (const [at,paint] of stops) g.addColorStop(at,paint);
+    disk(75,g);
+  }
+  function gleam(x,y,w,h,paint){
+    c.fillStyle=paint;c.beginPath();c.ellipse(x,y,w,h,-.56,0,Math.PI*2);c.fill();
+  }
+  function star(x,y,size){
+    c.save(); c.translate(x,y); c.scale(size,size); c.fillStyle='#fff';
+    c.fill(new Path2D('M0 -1 Q.13 -.14 .88 0 Q.13 .14 0 1 Q-.13 .14 -.88 0 Q-.13 -.14 0 -1'));
+    c.restore();
+  }
+  const base = ['#25cced','#ffb529','#fb4641','#d254ef','#68d943','#495bff'][COLORS.indexOf(color)] || color;
+  const pale = mix(base,'#fff',.5);
   disk(79,rim);
-  const body=c.createRadialGradient(-9,-9,6,0,0,75);
-  body.addColorStop(0,core); body.addColorStop(.29,core);
-  body.addColorStop(.77,mid); body.addColorStop(1,edge);
-  disk(74,body);
-  c.save(); c.clip();
-  const light=c.createLinearGradient(-12,-13,23,61);
-  light.addColorStop(0,glass[COLORS.indexOf(color)] ? edge+'00' : 'transparent'); light.addColorStop(1,edge);
-  c.fillStyle=light; c.fillRect(-80,-80,160,160);
-  c.restore();
-  const shine=c.createLinearGradient(-35,-59,-18,-27);
-  shine.addColorStop(0,'#ffffffdf'); shine.addColorStop(1,'#ffffff45');
-  c.fillStyle=shine;c.beginPath();c.ellipse(-27,-42,22,14,-.56,0,Math.PI*2);c.fill();
-  marbleArt.set(color,tile);
+  if (style === 'velvet'){
+    glow(-23,-32,[[0,pale],[.55,base],[1,mix(base,core,.78)]]);
+    gleam(-32,-40,14,6,'#fff6');
+  } else if (style === 'jelly'){
+    glow(0,27,[[0,pale],[.62,base],[1,core]]);
+    const cap=c.createLinearGradient(0,-68,0,0);
+    cap.addColorStop(0,'#ffffffdf'); cap.addColorStop(1,'#ffffff00');
+    c.fillStyle=cap;c.beginPath();c.ellipse(0,-36,54,31,0,0,2*Math.PI);c.fill();
+    gleam(-31,-45,12,7,'#fffd');
+  } else if (style === 'halo'){
+    disk(78,pale);
+    glow(-2,0,[[0,mix(core,'#100720',.6)],[.6,core],[.9,base],[1,edge]]);
+    c.lineCap='round';c.lineWidth=6;c.strokeStyle='#fff';
+    c.beginPath();c.arc(0,0,59,3.68,4.48);c.stroke();
+    gleam(-55,-16,5,5,'#fffa');
+  } else {
+    const body=c.createRadialGradient(-9,-9,6,0,0,75);
+    body.addColorStop(0,core); body.addColorStop(.29,core);
+    body.addColorStop(.77,mid); body.addColorStop(1,edge);
+    disk(74,body);
+    c.save(); c.clip();
+    const light=c.createLinearGradient(-12,-13,23,61);
+    light.addColorStop(0,glass[COLORS.indexOf(color)] ? edge+'00' : 'transparent'); light.addColorStop(1,edge);
+    c.fillStyle=light; c.fillRect(-80,-80,160,160);
+    c.restore();
+    if (style === 'star'){
+      star(-29,-35,24); star(-4,-49,10);
+    } else {
+      const shine=c.createLinearGradient(-35,-59,-18,-27);
+      shine.addColorStop(0,'#ffffffdf'); shine.addColorStop(1,'#ffffff45');
+      gleam(-27,-42,22,14,shine);
+    }
+  }
+  marbleArt.set(key,tile);
   return tile;
 }
 function ball(c,x,y,color,scale=1,alpha=1){
@@ -1150,6 +1194,44 @@ function restart(){
   selected = difficulty;
   begin(MODE === 'duel');
 }
+function syncSkin(){
+  $('skinName').textContent = skinNames.get(skin);
+  for (const button of $('skinList').children)
+    button.setAttribute('aria-pressed', String(button.value === skin));
+  staticDirty = needsDraw = true;
+  const logo = $('mascot').getContext('2d');
+  logo.setTransform(2,0,0,2,0,0);
+  logo.clearRect(0,0,180,100);
+  logo.imageSmoothingQuality = "high";
+  drawDino(logo,90,69,-Math.PI/2,21);
+  for (const [i,x,y,size] of [[0,34,26,13],[2,149,37,15],[3,135,14,8],[2,90,69,21]])
+    logo.drawImage(marble(COLORS[i]),x-size,y-size,size*2,size*2);
+}
+function initSkins(){
+  try {
+    const saved = localStorage.getItem(SKIN_KEY);
+    if (skinNames.has(saved)) skin = saved;
+  } catch {}
+  for (const [key,name] of skinNames){
+    const button = document.createElement('button');
+    button.value = key;
+    button.textContent = name;
+    const preview = document.createElement('canvas');
+    preview.width = 600; preview.height = 96;
+    const pen = preview.getContext('2d');
+    pen.imageSmoothingQuality = 'high';
+    COLORS.forEach((color,i)=>pen.drawImage(marble(color,key),100*i+2,0,96,96));
+    button.appendChild(preview);
+    button.onclick = () => {
+      skin = key;
+      try { localStorage.setItem(SKIN_KEY,key); } catch {}
+      syncSkin();
+    };
+    $('skinList').appendChild(button);
+  }
+  $('openSkins').onclick = () => $('skins').showModal();
+  syncSkin();
+}
 function init(){
   try {
     muted = localStorage.getItem('bubble.muted.v1') === '1';
@@ -1158,12 +1240,7 @@ function init(){
 
   for (let r = 0; r < ROWS; r++) grid.push(new Array(colsIn(r)).fill(null));
   layout();
-  const logo = $('mascot').getContext('2d');
-  logo.scale(2,2);
-  logo.imageSmoothingQuality = "high";
-  drawDino(logo,90,69,-Math.PI/2,21);
-  for (const [i,x,y,size] of [[0,34,26,13],[2,149,37,15],[3,135,14,8],[2,90,69,21]])
-    logo.drawImage(marble(COLORS[i]),x-size,y-size,size*2,size*2);
+  initSkins();
   const face = document.createElement('canvas');
   face.width = face.height = 120;
   drawDino(face.getContext('2d'),60,125,-Math.PI/2,39);
